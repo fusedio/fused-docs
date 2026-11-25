@@ -117,11 +117,19 @@ H3_FUNCTIONS = sorted([
     "index_status",
     "indexed_files",
     "inspect",
+    "list_runs",
     "partition",
     "query",
+    "query_grouped",
     "run_ingest_raster_to_h3",
     "set_visibility",
 ])
+
+MODULE_FUNCTIONS = {
+    "bbox": ("_bbox", ["delete_index", "index", "index_status", "query", "row_groups", "set_visibility"]),
+    "catalog": ("_catalog", ["imagery", "list"]),
+    "table": ("_table", ["delete_index", "index", "index_status", "query"]),
+}
 
 # Per connection class: all public documented methods, discovered dynamically.
 CONNECTION_METHODS = {
@@ -275,6 +283,12 @@ mod_h3 = mod["h3"]
 for name in H3_FUNCTIONS:
     if check_in_package(mod_h3, name, "fused.h3"):
         check_in_mdx(h3_mdx, name, f"fused.h3.{name}", level=2)
+
+for page, (module, names) in MODULE_FUNCTIONS.items():
+    page_mdx = ROOT / "docs" / "python-sdk" / "api-reference" / f"{page}.mdx"
+    for name in names:
+        if check_in_package(mod[module], name, f"fused.{page}"):
+            check_in_mdx(page_mdx, name, f"fused.{page}.{name}", level=2)
 
 # ── Fused*Connection class methods ────────────────────────────────────────────
 # Headings: ### {name}  (under ## Fused{Name}Connection)

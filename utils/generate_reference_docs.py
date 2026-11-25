@@ -621,8 +621,10 @@ api_listing = sorted([
     "index_status",
     "indexed_files",
     "inspect",
+    "list_runs",
     "partition",
     "query",
+    "query_grouped",
     "run_ingest_raster_to_h3",
     "set_visibility",
 ])
@@ -647,7 +649,7 @@ config_h3["show_root_full_path"] = False
 # `fused/_h3/__init__.py`, and `index` is also a submodule name, so static
 # analysis resolves them to the alias line or the submodule. Render the
 # function defined in `catalog` instead.
-h3_catalog_names = {"delete_index", "index", "index_status", "indexed_files", "query", "set_visibility"}
+h3_catalog_names = {"delete_index", "index", "index_status", "indexed_files", "query", "query_grouped", "set_visibility"}
 
 for obj in api_listing:
     target = mod_api
@@ -696,6 +698,32 @@ result = result.replace("`fused.submit()`", "[`fused.submit()`](/python-sdk/top-
 
 with open(ROOT / "docs" / "python-sdk" / "api-reference" / "h3.mdx", "w", encoding="utf-8") as f:
     f.write(escape_mdx_braces(fix_code_tags(result)))
+
+
+config_module = dict(default_config)
+config_module["show_root_full_path"] = False
+
+for page, module, names, position in [
+    ("bbox", "_bbox", ["delete_index", "index", "index_status", "query", "row_groups", "set_visibility"], 5),
+    ("catalog", "_catalog", ["imagery", "list"], 6),
+    ("table", "_table", ["delete_index", "index", "index_status", "query"], 7),
+]:
+    result = f"""\
+---
+sidebar_label: fused.{page}
+title: fused.{page}
+toc_max_heading_level: 5
+sidebar_position: {position}
+---
+
+"""
+    for obj in names:
+        if obj not in mod[module].members:
+            print(f"Warning: {obj} not found in fused.{page} module, skipping")
+            continue
+        result += render_object_docs(mod[module][obj], config_module) + "\n---\n\n"
+    with open(ROOT / "docs" / "python-sdk" / "api-reference" / f"{page}.mdx", "w", encoding="utf-8") as f:
+        f.write(escape_mdx_braces(fix_code_tags(result)))
 
 
 ## ---------------------------------------------------------------------------

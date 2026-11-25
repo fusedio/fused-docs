@@ -255,6 +255,8 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "python-sdk/api-reference/fused-cache", label: "@fused.cache" },
         { type: "doc", id: "python-sdk/api-reference/fused-udf", label: "@fused.udf" },
         { type: "doc", id: "python-sdk/api-reference/api", label: "fused.api" },
+        { type: "doc", id: "python-sdk/api-reference/bbox", label: "fused.bbox" },
+        { type: "doc", id: "python-sdk/api-reference/catalog", label: "fused.catalog" },
         { type: "doc", id: "python-sdk/api-reference/fused-context", label: "fused.context" },
         { type: "doc", id: "python-sdk/api-reference/fused-download", label: "fused.download" },
         { type: "doc", id: "python-sdk/api-reference/fused-file-path", label: "fused.file_path" },
@@ -274,6 +276,7 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "python-sdk/api-reference/fused-run", label: "fused.run" },
         { type: "doc", id: "python-sdk/api-reference/fused-run-async", label: "fused.run_async" },
         { type: "doc", id: "python-sdk/api-reference/fused-submit", label: "fused.submit" },
+        { type: "doc", id: "python-sdk/api-reference/table", label: "fused.table" },
       ],
     },
 

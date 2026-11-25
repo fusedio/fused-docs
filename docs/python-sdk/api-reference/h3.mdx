@@ -314,6 +314,31 @@ login, `s3://` and `gs://` need local credentials.
 
 ---
 
+## list_runs
+
+```python
+list_runs(
+    limit: int = 20, *, base_url: str | None = None
+) -> list[dict[str, Any]]
+```
+
+The most recent runs of your execution environment (those of every user
+of it), newest first, as one dict per run: `id`, `task`, `engine`,
+`status`, `started_at` and, for a run of several jobs, `parts` (the number
+of jobs) and `info`. A run of several jobs is listed for 30 days and a
+single realtime run for 1 day. Pass an `id` to `get_run` for the handle.
+
+**Parameters:**
+
+- **limit** (`int`) – The most runs to return (1 to 100).
+- **base_url** (`str | None`) – The server to ask; the configured one by default.
+
+**Raises:**
+
+- `HTTPError` – The server refused the request.
+
+---
+
 ## partition
 
 ```python
@@ -652,6 +677,136 @@ counties = gpd.read_file("counties.geojson")
 df = fused.h3.query(
     path="s3://my-bucket/climate_h3/",
     polygon=counties[counties.state == "CA"],
+)
+```
+
+---
+
+## query_grouped
+
+```python
+query_grouped(
+    path: str,
+    geometries: Any,
+    *,
+    group_ids: list[int] | list[str] | None = None,
+    group_column: str = "group",
+    k: int | None = None,
+    contain: Literal["center", "full", "overlap"] | None = None,
+    time_min: str | None = None,
+    time_max: str | None = None,
+    partition: dict[str, Any] | None = None,
+    partition_range: dict[str, Any] | None = None,
+    columns: list[str] | None = None,
+    max_row_groups: int | None = None,
+    base_url: str | None = None
+) -> pd.DataFrame
+```
+
+Read the rows of a previously indexed H3 location that fall in each of
+several areas, with a column saying which area selected each row.
+
+One call does the work of a `fused.h3.query(polygon=...)` per area, and
+reads each part of the data once however many areas share it. A row in
+several areas is returned once for each of them; an area that selects no
+row has no rows in the result.
+
+**Parameters:**
+
+- **path** (`str`) – The location an earlier `fused.h3.index` call registered.
+
+- **geometries** (`Any`) – The areas, in longitude/latitude (EPSG:4326). One of:
+
+  - a list (or other sequence) of areas, each anything
+    `fused.h3.query` takes as `polygon`: a shapely geometry, a WKT
+    string, WKB (`bytes` or hex), GeoJSON (a dict or JSON string),
+    or an object with `__geo_interface__`. A collection given as
+    one item is one area, selecting everything its parts select;
+  - a GeoPandas `GeoDataFrame` or `GeoSeries`: one area per row.
+    One with a CRS other than EPSG:4326 is reprojected to it first;
+  - a GeoJSON `FeatureCollection` (a dict or JSON string): one area
+    per feature;
+  - a dict mapping each area's id to its geometry: the keys are
+    used as `group_ids`.
+
+  An area may be a point (the cell holding it), a line (every cell
+  it passes through) or a polygon (cells by `contain`). Areas are
+  sent 100 at a time, so any number may be given; the vertices of
+  the areas in one batch of 100 may not exceed 50,000.
+
+- **group_ids** (`list[int] | list[str] | None`) – One ID per area, in the order of `geometries`. Must be
+  either a list of integers or a list of strings. Repeated IDs are
+  not accepted. This ID will match the group column in the result.
+  If None (default), the area's zero-based index in `geometries` is
+  used.
+
+- **group_column** (`str`) – Name of the column that says which area selected each
+  row. It must not be the name of a column of the location's files,
+  nor its cell or time column. Defaults to `"group"`.
+
+- **k** (`int | None`) – Also keep every cell within `k` grid steps of a selected cell (at
+  most 25), for every area. None or 0 adds no buffer.
+
+- **contain** (`Literal['center', 'full', 'overlap'] | None`) – Which cells a polygon selects: `"center"` (the default),
+  `"full"` or `"overlap"`, as for `fused.h3.query`. It applies to
+  the polygons of every area, and is an error when no area holds a
+  polygon.
+
+- **time_min** (`str | None`) – Inclusive lower bound (ISO datetime), for every area.
+
+- **time_max** (`str | None`) – Inclusive upper bound (ISO datetime), for every area.
+
+- **partition** (`dict[str, Any] | None`) – Keep only the folders whose partition values match, as for
+  `fused.h3.query`.
+
+- **partition_range** (`dict[str, Any] | None`) – Keep only the folders whose partition value lies in
+  an inclusive `(min, max)` range, as for `fused.h3.query`.
+
+- **columns** (`list[str] | None`) – Which columns to read. Defaults to all columns. The group
+  column is always added, last.
+
+- **max_row_groups** (`int | None`) – How much of the dataset one page of the result may
+  read. It sets the page size, not a limit on the result. If None
+  (the default), a default page size applies.
+
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `DataFrame` – A pandas DataFrame of the matching rows, with the group column last.
+  Rows are in the order of `geometries`: every row of the first area,
+  then every row of the second, and so on.
+
+**Raises:**
+
+- `ValueError` – If `geometries` is empty, if `group_ids` does not hold one
+  id per area or repeats one, or for an invalid `k` or `contain`.
+- `TypeError` – If an area is not a geometry `fused.h3.query` accepts.
+- `HTTPError` – If the API request fails (404 if `path` has not
+  been indexed, 409 if it is not yet `"ready"` or was re-indexed
+  while the pages were being read, 400 for an invalid area,
+  the position of the area in its batch of 100 starting the
+  message, a `group_column` that clashes with a column of the
+  location, or the time and partition errors of `fused.h3.query`).
+
+**Example:**
+
+```python
+counties = gpd.read_file("counties.geojson")
+df = fused.h3.query_grouped(
+    "s3://my-bucket/climate_h3/",
+    counties.geometry,
+    group_ids=list(counties["fips"]),
+    group_column="fips",
+    time_min="2024-01-01",
+    time_max="2024-01-31T23:59:59",
+)
+df.groupby("fips")["t2m"].mean()
+
+df = fused.h3.query_grouped(
+    "s3://my-bucket/climate_h3/",
+    {"north": "POLYGON ((...))", "south": "POLYGON ((...))"},
+    columns=["t2m"],
 )
 ```
 
