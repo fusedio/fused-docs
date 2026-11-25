@@ -36,13 +36,14 @@ The UDF must be on the same canvas. The name in `{{ }}` must match the UDF name 
 
 ## Get data onto the map
 
-Each layer reads its rows from one of three sources:
+Each layer reads its rows from one of four sources:
 
 | Source | Set on the layer | Use it for |
 |---|---|---|
 | A UDF | `"udf": "{{my_udf}}"` | Anything a UDF returns: points, polygons, H3 cells or a raster image. |
 | An [`h3-query`](/widget-api/h3-query) widget | `"data": "{{name}}"`, with an edge from the `h3-query` node to the map | The rows of one query on an [indexed H3 dataset](/guide/h3-analytics/data-retrieval-service), loaded in the browser. |
 | The [H3 Data Retrieval](/guide/h3-analytics/data-retrieval-service) REST API | `"type": "fused-hex"` and `"source": {"path": "<dataset>"}` | A whole indexed dataset, fetched tile by tile as you pan and zoom, with no UDF. |
+| A dataset indexed with [`fused.bbox.index`](/python-sdk/api-reference/bbox#index) | `"type": "fused-bbox"` and `"source": {"path": "<dataset>", "overview": {}}` | A table of features, fetched tile by tile from zoom 8 (`minZoom`). Below that zoom, the boxes of its chunks draw instead. |
 
 [H3 Visualization](/guide/h3-analytics/visualization) has working examples of the `h3-query` and `fused-hex` sources, and the [Fused Map API reference](/widget-api/fused-map) lists every layer type and prop.
 
@@ -93,16 +94,6 @@ This map shows San Francisco Airbnb listings as points on top of a Bay Area seis
     "autoFit": false,
     "layers": [
       {
-        "id": "seismic",
-        "name": "Bay Area seismic hazard (raster)",
-        "type": "raster",
-        "udf": "{{bay_area_seismic_raster}}",
-        "tile": true,
-        "minZoom": 0,
-        "maxZoom": 19,
-        "style": { "opacity": 0.6 }
-      },
-      {
         "id": "sf_listings",
         "name": "SF Airbnb listings",
         "type": "geojson",
@@ -116,6 +107,16 @@ This map shows San Francisco Airbnb listings as points on top of a Bay Area seis
           "pointRadius": 4,
           "opacity": 0.85
         }
+      },
+      {
+        "id": "seismic",
+        "name": "Bay Area seismic hazard (raster)",
+        "type": "raster",
+        "udf": "{{bay_area_seismic_raster}}",
+        "tile": true,
+        "minZoom": 0,
+        "maxZoom": 19,
+        "style": { "opacity": 0.6 }
       }
     ]
   }
@@ -163,9 +164,78 @@ def udf():
 
 The [Fused Map example canvas](https://www.fused.io/canvas/fc_fused/map_widget_canvas) has working UDF and widget examples. For the style, tooltip, legend, and filter props, see the [Fused Map API reference](/widget-api/fused-map).
 
+## Layer order and zoom
+
+The first layer in `layers`, the top card in the sidebar, draws on top of the others.
+
+```json
+{ "id": "parcels", "type": "geojson", "udf": "{{parcels}}", "visibleMinZoom": 12 }
+```
+
+`visibleMinZoom` and `visibleMaxZoom` hide a layer outside a zoom range. The layer keeps its data, so it shows again without reloading. They differ from `minZoom` and `maxZoom`, which set the zooms a tiled layer has data at.
+
+### Show different data at each zoom
+
+```json
+{
+  "id": "places",
+  "type": "composite",
+  "h3Column": "hex",
+  "levels": [
+    { "id": "z0", "maxZoom": 8, "type": "fused-hex", "source": { "path": "s3://my-bucket/places_res5/", "overview": {} } },
+    { "id": "z8", "minZoom": 8, "type": "geojson", "udf": "{{place_shapes}}", "tile": true, "tooltip": ["name"] }
+  ]
+}
+```
+
+A `composite` layer draws one of its `levels` at a time: the one whose `minZoom` to `maxZoom` range holds the map zoom. When you zoom into another level's range, the previous level stays on screen until the new one has loaded, so the map never flashes empty. A level can be any other layer type and only sets what differs from the composite. The composite's `sql` and `filters` apply at every level.
+
+## Play data over time
+
+```json
+{
+  "id": "quakes",
+  "type": "scatterplot",
+  "udf": "{{quakes}}",
+  "latColumn": "latitude",
+  "lngColumn": "longitude",
+  "filters": [
+    {
+      "attr": "time",
+      "type": "time",
+      "min": "2024-01-01",
+      "max": "2024-01-31",
+      "playback": true,
+      "playbackOptions": { "mode": "window", "interval": "1-day", "skipEmpty": true }
+    }
+  ]
+}
+```
+
+A `time` filter keeps the rows whose `attr` falls between `min` and `max`: ISO dates, epoch milliseconds or a `$param`. With `playback: true`, the map opens a playback bar on load, with a histogram of the rows over time, a window you can drag, and play and speed controls. In the sidebar, the filter's clock button opens and closes the bar.
+
+`playbackOptions.mode` is `auto`, `window` (a fixed-width window moves), `point` (one histogram bar at a time) or `cumulative` (the end grows from the first time). `skipEmpty` jumps over stretches with no rows. To follow the bar from another widget, set the map's `playbackParam`.
+
+## Color by quantile
+
+```json
+{
+  "id": "sf_listings",
+  "type": "geojson",
+  "udf": "{{sf_listings}}",
+  "latColumn": "latitude",
+  "lngColumn": "longitude",
+  "style": {
+    "fillColor": { "type": "continuous", "attr": "price_in_dollar", "palette": "Sunset", "steps": 7, "scaleType": "quantile" }
+  }
+}
+```
+
+`"scaleType": "quantile"` gives each color about the same number of rows, so skewed values still use every color. The default, `quantize`, splits `domain` into equal-width steps.
+
 ## Send map values to other widgets
 
-A map can send its viewport bounds (`param`), the clicked feature (`clickParam`), the hovered feature (`hoverParam`), its box selection (`selectParam`), its camera (`stateParam`) and a per-layer row version (`sourceParam`) to canvas parameters. Other widgets and UDFs read them as `$<name>`. See the [Fused Map API reference](/widget-api/fused-map) for each one.
+A map can send its viewport bounds (`param`), the clicked feature (`clickParam`), the hovered feature (`hoverParam`), its selection (`selectParam`: shift+drag draws a box, shift+click adds or removes one feature), its camera (`stateParam`) and a per-layer row version (`sourceParam`) to canvas parameters. Other widgets and UDFs read them as `$<name>`. See the [Fused Map API reference](/widget-api/fused-map) for each one.
 
 In this widget the map reads `$room_type` from the dropdown, and sends its bounds to `$map_bounds` and the clicked listing to `$clicked_listing`. The bar chart counts the listings in view by room type.
 
@@ -264,10 +334,25 @@ In this widget the map reads `$room_type` from the dropdown, and sends its bound
 
 To link a map to several charts in one HTML template node, see [cross-filtering](/guide/h3-analytics/visualization#cross-filtering).
 
+## Map options
+
+```json
+{
+  "type": "fused-map",
+  "props": {
+    "showSearch": true,
+    "layerBlending": "additive",
+    "layers": []
+  }
+}
+```
+
+`showSearch` adds a place search that takes place names, `lat, lng` pairs and H3 cell IDs, and flies the map there. `layerBlending` sets how overlapping layers blend: `normal` (the default), `additive` (overlaps grow brighter, best on a dark basemap) or `subtractive` (overlaps grow darker).
+
 ## The sidebar
 
-The sidebar lists the map's layers. For each one, the viewer can change the type, the style, the filters and the SQL in the browser. Each layer has a **Style** tab and a **Filters** tab. In **Style**, set the layer type, the fill mode (for example **By value** with a property, a palette, steps, and a domain), the stroke, and the opacity.
+The sidebar lists the map's layers. For each one, the viewer can change the type, the style, the filters and the SQL in the browser. Its tabs are **Layers**, **Filters**, **Base map** and **Settings**. **Settings** shows the full map config, with every default filled in.
 
 ![The Fused Map sidebar next to the map and the widget configuration](/img/widgets/fused-map-sidebar.jpg)
 
-These changes are temporary. To keep them, select **Save to widget** to write them into the widget configuration, or select **Copy config** and paste the result into the JSON. Select **Reset** to undo the changes.
+On your own canvas, sidebar edits are written into the widget JSON as you make them; undo them with ⌘/Ctrl+Z. Elsewhere, such as on a shared page, they apply to your view only: select **Copy config** to paste them into the JSON.
