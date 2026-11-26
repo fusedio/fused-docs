@@ -17,7 +17,7 @@ imagery(
     h3_res: int | None = None,
     sql: str | None = None,
     *,
-    max_cloud_pct: int | None = None,
+    max_cloud_pct: int = 100,
     composite: str | None = None,
     reducer: str | None = None,
     output: str = "hex",
@@ -44,16 +44,17 @@ cell (or per pixel) and band instead of being returned one by one.
 - **collection** (`str`) – The collection to read, e.g. `"hls2-l30"` or `"hls2-s30"`.
   `fused.catalog.list()` lists the available collections.
 - **bounds** (`Any`) – The area, in EPSG:4326: `(west, south, east, north)`, or any
-  geometry: a shapely geometry, a GeoSeries or GeoDataFrame (its
-  geometries are merged), or a GeoJSON geometry, Feature or
-  FeatureCollection as a dict (a dict needs no shapely). A
-  geometry may have at most 100,000 vertices: simplify a larger
-  one or pass its bounds. Only the cells or pixels inside the
-  geometry are returned; a polygon includes a pixel when the pixel's
-  centre is inside it, and a line or point includes the pixels it
-  touches. With `output="stats"`, each row of a GeoDataFrame or
-  GeoSeries, or each geometry of a list or FeatureCollection, is a
-  polygon on its own, at most 4,096.
+  geometry: a shapely geometry, or a GeoJSON geometry or Feature as
+  a dict (a dict needs no shapely). A geometry may have at most
+  100,000 vertices: simplify a larger one or pass its bounds. Only
+  the cells or pixels inside the geometry are returned; a polygon
+  includes a pixel when the pixel's centre is inside it, and a line
+  or point includes the pixels it touches. Each row of a
+  GeoDataFrame or GeoSeries, or each geometry of a list or
+  FeatureCollection, is a polygon on its own, at most 4,096, and
+  with `output="stats"` a single geometry is one polygon (a box
+  is sent as `bounds`, as for the other outputs).
+  A frame or series in another CRS is sent in EPSG:4326 and returned as given.
 - **time** (`TimeRange | None`) – Dates to read, inclusive. A year (`"2025"`), a month
   (`"2025-06"`) or a date (`"2025-06-03"`) covers all of its days; a
   `"start/end"` string or a `(start, end)` pair of those, dates or
@@ -67,7 +68,8 @@ cell (or per pixel) and band instead of being returned one by one.
   adjacent to cloud (bit 2) or cloud shadow (bit 3), or as no data. With
   `output="hex"`, those pixels take the band's no-data value, rows
   with no data in any band are dropped, and a `cloud_pct` column
-  gives the percentage of masked pixels inside the area. With
+  gives the percentage of cloud among the pixels with data inside
+  the area. With
   `output="chip"`, those pixels take each band's no-data value
   (-9999 for reflectance bands; for an unsigned band, its own
   no-data value or the type's largest value) and scenes with no
@@ -82,20 +84,22 @@ cell (or per pixel) and band instead of being returned one by one.
   Only for `output="hex"`.
 - **sql** (`str | None`) – A DuckDB SQL query to run over the result, available as the table
   `df`.
-- **max_cloud_pct** (`int | None`) – Skip scenes whose `cloud_pct` is above this value, 0 to
-  100, before reading their bands. A value below 100 needs
-  `mask_clouds=True` and raises a `ValueError` without it. Only for
-  `output="hex"`. Default: 100, keep every scene.
+- **max_cloud_pct** (`int`) – Skip a scene whose percentage of cloud, adjacent or
+  shadow pixels among its pixels with data inside the area (each
+  polygon on its own) is above this value, 0 to 100, before any
+  composite. Default: 100, keep every scene. A value below 100 needs
+  cloud masking and raises a `ValueError` without it.
 - **composite** (`str | None`) – Reduce the scenes of each period to one observation per
   cell (`output="hex"`) or pixel (`output="chip"`): `"day"`,
-  `"weekly"`, `"biweekly"` (ISO weeks, paired from W01), `"month"`
-  or `"year"` give one result per calendar period (UTC), and
-  `"all"` one over the whole range. A scene counts only where every
-  requested band has a valid value: not no-data, not NaN, and not
-  masked when `mask_clouds` is on. Default: `None`, one row per
-  scene. For `output="stats"`, the default is `"day"`, and
-  `"none"` takes, per polygon and date, the scene whose tile holds
-  most of the polygon.
+  `"month"` or `"year"` give one result per calendar period (UTC),
+  `"weekly"` one per ISO week (Monday to Sunday), `"biweekly"` one
+  per pair of ISO weeks of the ISO year (W01 and W02, and so on;
+  W53 alone), and `"all"` one over the whole range. A scene counts only
+  where every requested band has a valid value: not no-data, not
+  NaN, and not masked when `mask_clouds` is on. Default: `None` or
+  `"none"`, one row per scene. For `output="stats"`, the default is
+  `"day"`, and `"none"` takes, per polygon and date, the scene whose
+  tile holds most of the polygon.
 - **reducer** (`str | None`) – How the valid observations of a period are combined with
   `composite`: `"first"` or `"last"` take the earliest or latest
   observation (all bands from the same scene), and `"median"`,
@@ -117,12 +121,13 @@ cell (or per pixel) and band instead of being returned one by one.
 
 - `DataFrame | tuple[DataFrame, dict[str, int]]` – With `output="hex"`, a DataFrame with `hex` (the H3 cell id), one
   column per band in the band's stored type (int16 for reflectance
-  bands), `datetime` (UTC timestamp, null for a scene with no date, such
-  as an elevation model) only when `time` is given, and `cloud_pct` (0
-  to 100) when `mask_clouds` is on and the collection has a cloud mask.
+  bands), `date` (the scene's UTC timestamp, null for a scene with no
+  date, such as an elevation model) only when `time` is given, and
+  `cloud_pct` (0 to 100) when `mask_clouds` is on and the collection
+  has a cloud mask.
 
 With `output="chip"`, a DataFrame with one row per scene and tile grid
-the area touches: `id` (the scene), `datetime` (UTC timestamp), `tile`,
+the area touches: `id` (the scene), `date` (UTC timestamp), `tile`,
 `epsg` (the grid's coordinate system), `geotransform` (six floats in
 GDAL order: x of the chip's top-left corner, pixel width, 0, y of the
 corner, 0, pixel height, in `epsg`), `h` and `w` (the chip's rows and
@@ -134,10 +139,13 @@ band's own no-data value, or the type's largest value, for an
 unsigned band). Every scene of one tile has the same window.
 
 With `composite`, the bands are float32 with NaN where a period has
-no observation. With `output="hex"` the frame has `hex`, `period`
-(such as `"2025-06"`, `"2025"` or `"all"`) and one column per band, a
+no observation, and `date` is the UTC timestamp of the period's start:
+midnight of the day, the Monday of the week or pair of weeks, the
+first of the month or 1 January; it is null for `"all"`.
+With
+`output="hex"` the frame has `hex`, `date` and one column per band, a
 row for each cell and period with an observation. With
-`output="chip"` it has one row per period and grid with `period`,
+`output="chip"` it has one row per period and grid with `date`,
 `epsg`, `geotransform`, `h`, `w` and one column per band of
 little-endian float32 bytes, on a grid that holds every chip of the
 period.
@@ -145,10 +153,17 @@ period.
 With `output="stats"`, a GeoDataFrame with a row per polygon, in the
 order given: the polygon's own row (its columns or properties, and its
 geometry), then lists in date order, one value per UTC date it was
-seen (empty when none): `date` (`"YYYY-MM-DD"`, or the period, such as
-`"2025-06"`), `n_px` (the polygon's pixels) and a float `<band>_<stat>` per
-band and statistic over the valid pixels (null when none is). An input
-column named like one of these gets `_input` added.
+seen (empty when none): `date` (the UTC timestamp of the period's
+start, or with `"none"` of the scene read), `n_px` (the polygon's
+pixels) and a float `<band>_<stat>` per band and statistic over the
+valid pixels (null when none is). An input column named like one of
+these gets `_input` added.
+
+With several polygons, `output="hex"` and `output="chip"` also give a
+GeoDataFrame with a row per polygon, in the order given: the
+polygon's own row, then each column above as a list of what a request
+with that polygon alone would give, in its row order (empty when
+none).
 
 With `return_timings`, a tuple of that frame and a dict mapping each
 step to its milliseconds.
