@@ -85,6 +85,33 @@ Params:
 
 Returns: `dict`
 
+`get_jobs() -> Jobs` - Get the job history.
+Params:
+
+- n (`int | None`)
+
+Other Params:
+
+- skip (`int`)
+
+- per_request (`int`)
+
+- max_requests (`int | None`)
+
+- name_match (`JobNameMatch | None`)
+
+- status (`JobStatusName | Sequence[JobStatusName] | None`)
+
+- created_after (`datetime | str | None`)
+
+- created_before (`datetime | str | None`)
+
+- sort_by (`JobSortField | None`)
+
+- sort_desc (`bool | None`)
+
+Returns: `Jobs`
+
 `get_udfs() -> dict` - Fetches a list of UDFs.
 Params:
 
@@ -133,6 +160,17 @@ Params:
 - since_ms (`int | None`)
 
 Returns: `list[Any]`
+
+`job_get_metrics() -> JobMetrics` - Fetch resource usage over time for a job's instance
+
+The series are sampled about once a minute and describe the whole instance the
+job ran on. Metrics are kept for a limited time after a job runs, so series can be
+empty for an older job.
+Params:
+- job (`CoerceableToJobId`)
+
+Returns: `JobMetrics`
+  peak of each metric, or `.to_dataframe()` for a pandas DataFrame.
 
 `job_get_status() -> RunResponse` - Fetch the status of a running job
 Params:
@@ -430,7 +468,7 @@ Usage: `from fused.api import FusedAPI; api = FusedAPI(); api.start_job()`
 `get_jobs() -> Jobs` - Get the job history.
 Params:
 
-- n (`int`)
+- n (`int | None`)
 
 Other Params:
 
@@ -440,9 +478,19 @@ Other Params:
 
 - max_requests (`int | None`)
 
-Returns: `Jobs`
+- name_match (`JobNameMatch | None`)
 
-Usage: `from fused.api import FusedAPI; api = FusedAPI(); api.get_jobs()`
+- status (`JobStatusName | Sequence[JobStatusName] | None`)
+
+- created_after (`datetime | str | None`)
+
+- created_before (`datetime | str | None`)
+
+- sort_by (`JobSortField | None`)
+
+- sort_desc (`bool | None`)
+
+Returns: `Jobs`
 
 ### get_status
 
@@ -1681,9 +1729,9 @@ At most one spatial selector may be given: `cell` (an H3 cell id, as a
 hex string -- matches every row filed under a descendant of `cell`, or
 under `cell` itself if it is already at the location's resolution),
 `lat`+`lng` (a point), `bbox` (a `(min_lng, min_lat, max_lng, max_lat)`
-tuple), or `hex_range` (an inclusive raw H3 cell-id range, as a
-`(hex_min, hex_max)` tuple of hex strings). Omitting all of them returns
-every row at the location.
+tuple), `polygon` (a polygon or multipolygon, see below), or `hex_range`
+(an inclusive raw H3 cell-id range, as a `(hex_min, hex_max)` tuple of
+hex strings). Omitting all of them returns every row at the location.
 
 Only space, time and partition values are filtered. Filter other columns
 (a vessel type, a LiDAR class) on the returned DataFrame. A result too
@@ -1701,6 +1749,36 @@ Params:
 - bbox (`tuple[float, float, float, float] | None`)
 
 - hex_range (`tuple[str, str] | None`)
+
+- polygon (`Any`)
+
+  - a shapely point, line or polygon (or a multi-part one), or a
+    `GeometryCollection` of them;
+  - a GeoPandas `GeoDataFrame` or `GeoSeries`: the union of its
+    geometries is selected. One with a CRS other than EPSG:4326 is
+    reprojected to it first;
+  - a WKT string (`"POINT (...)"`, `"LINESTRING (...)"`,
+    `"POLYGON ((...))"`, their `MULTI` forms, or
+    `"GEOMETRYCOLLECTION (...)"`);
+  - WKB or EWKB, as `bytes` or a hex string (what
+    `shapely.to_wkb(geom, hex=True)` or PostGIS `ST_AsHEXEWKB`
+    produce); an EWKB SRID must be 0 or 4326;
+  - GeoJSON, as a dict or a JSON string: a `Point`, `LineString`
+    or `Polygon` (or a `Multi` form), a `GeometryCollection`, a
+    `Feature` or a `FeatureCollection`;
+  - any other object with a `__geo_interface__`.
+
+  As with `bbox`, which cells on a polygon's edge are kept is set by
+  `contain`, which does not apply to points and lines. Several
+  geometries select everything each of them selects, and polygons
+  may overlap. Lines run straight between their vertices on the
+  longitude/latitude plane. More than 50,000 vertices in all is
+  rejected. A line or polygon crossing the antimeridian must be
+  split at +/-180.
+
+- k (`int | None`)
+
+- contain (`Literal['center', 'full', 'overlap'] | None`)
 
 - time_min (`str | None`)
 
@@ -2336,6 +2414,13 @@ Fused API endpoint
 
 Shared UDF API endpoint
 
+### reader_base_url
+
+Endpoint that serves `fused.table.query` and `fused.query_sql`. When `None`, it follows from
+`base_url` for the hosted environments, regardless of `FUSED_READER_URL`; for
+any other deployment set this option or the `FUSED_READER_URL` environment
+variable.
+
 ### auth
 
 Options for authentication.
@@ -2362,6 +2447,11 @@ May be set to a tuple of connection timeout and read timeout
 
 Request timeout for file metadata requests (e.g., /file-metadata endpoint).
 These requests may involve processing large parquet files and can take longer.
+
+### reader_request_timeout
+
+Request timeout for `fused.table.query` and `fused.query_sql` requests,
+which read and filter table data before answering.
 
 ### request_max_retries
 
@@ -2948,5 +3038,5 @@ Returns: AnyBaseUdf (`AnyBaseUdf`)
 
 ---
 
-Generated automatically from Fused Python SDK documentation. Last updated: 2026-11-18
+Generated automatically from Fused Python SDK documentation. Last updated: 2026-11-29
 Total pages: 29
