@@ -37,6 +37,7 @@ _DATA_DEPENDENT = re.compile(
       \bfused\.run\(\s*['"]        # run a catalog UDF by name (remote load)
     | \bfused\.(load|submit|ingest|get|list|delete|upload|download)\b
     | \bfused\.api\.               # account/server calls (whoami, log, ...)
+    | \bfused\.beta\.
     | \brun_remote\b
     | access_token|NotebookCredentials|fused\._auth|AUTHORIZATION  # live session/creds
     | s3://|gs://|gcs://|az://|abfs://|fd://|ftp://|https?://
