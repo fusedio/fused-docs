@@ -1,0 +1,87 @@
+---
+id: census-and-reach
+title: Census and drive-time reach
+sidebar_label: Census and drive-time reach
+sidebar_position: 4.5
+---
+
+# Census and drive-time reach
+
+Two published `fused.beta` canvases answer the questions behind most site, trade-area and accessibility work on H3, without building anything first: **`fused.beta.census`** puts the 2020 census and every ACS 5-year table on cells, and **`fused.beta.isochrone`** computes travel-time reach live or reads it prebuilt for every point of interest in the contiguous US. Each method is one call that returns a DataFrame; they compose on the `hex` column and on polygons.
+
+:::note
+`fused.beta` methods run on Fused and need a signed-in `fused` SDK (`fused.api.whoami()` works). They are beta: signatures may change. `fused.beta.catalog("isochrone")` prints every method with its full documentation.
+:::
+
+## Live or prebuilt
+
+Both canvases offer the same choice. A **live** method computes on every call from the source: a routing engine for an isochrone, the Census Bureau's summary file for an ACS table. A **prebuilt** method reads an indexed H3 dataset that Fused built once, so an answer over a large area or thousands of locations comes back in seconds. Use live methods for one site, an odd travel time or a table the store lacks; use prebuilt ones for anything repeated, national or interactive.
+
+| | Live | Prebuilt |
+|---|---|---|
+| `isochrone` | `isochrone` (polygons), `cells` (H3 cells), `route`, `pois_in_reach` | `reach` (what reaches an area), `poi_reach` (what one POI reaches), `pois`, `audience` |
+| `census` | `fetch` (an ACS table from census.gov) | `hex`, `geometries`, `aggregate`, `variables` |
+
+## Travel-time reach: `fused.beta.isochrone`
+
+The live methods call the public Valhalla routing engine (with a Mapbox fallback) for car, foot, bike, truck or bus, and turn the polygons into cells at any resolution:
+
+```python
+import fused
+
+# Every res-10 cell within a 10-minute walk of Union Square, with the contour that first covers it
+cells = fused.beta.isochrone.cells(
+    address="Union Square, San Francisco", minutes=10, costing="pedestrian", resolution=10
+).wait().result()
+```
+
+The prebuilt methods read the national reach tables: one 15-minute drive and one 15-minute walk isochrone for each of the 1.01M Overture POI hexes (res 9, at least three places) in the contiguous US, keyed both by cell and by POI and indexed with [`fused.h3`](/guide/h3-analytics/data-retrieval-service), plus an accessibility rollup at res 9, 7 and 5. "Which POIs reach this area" and "what does this POI reach" are each one indexed read:
+
+```python
+# Per res-9 cell of Midtown: how many POI hexes reach it within a 15-minute drive, and who lives there
+reach = fused.beta.isochrone.reach(bbox=[-73.99, 40.745, -73.975, 40.755], mode="auto").wait().result()
+
+# Everything within a 15-minute drive of the POI hex at the Empire State Building
+mine = fused.beta.isochrone.poi_reach(lat=40.7484, lng=-73.9857, per="summary").wait().result()
+```
+
+`reach` reads the rollup, so a city-wide box is as cheap as a block. The tables were computed outward from each POI, so reading them as "reachable from the cell" assumes travel time is symmetric.
+
+`audience` is the brand question: who lives within reach of every location of a brand, a list of points or your own polygons, as 2020 people and ACS variables. `method="key"` is instant, from a key precomputed for every POI hex; `method="exact"` dedupes the cells across locations and builds a catchment you can map and query.
+
+```python
+# Instant: people and a 24-variable profile within a 15-minute drive of every Dunkin' in the US
+dunkin = fused.beta.isochrone.audience(name="Dunkin'").wait().result()
+```
+
+## Census on cells: `fused.beta.census`
+
+The 8.2M 2020 census blocks and 33,791 ZIP codes were hexified at res 12 with exact overlap shares and rolled up to 10, 8 and 6, so every cell knows which share of each block group, tract, county, state or ZIP code lives in it. An ACS value is published per geography; `hex` and `aggregate` apportion it onto cells by that share (population by default, housing units or land area on request), which is what makes a polygon of yours, an isochrone included, sum correctly: a tract crossing the boundary contributes only the people inside it.
+
+```python
+import json
+
+# Median household income inside a 15-minute drive of 350 5th Ave, apportioned through the cells
+poly = fused.beta.isochrone.isochrone(address="350 5th Ave, New York", minutes=15, costing="auto").wait().result()
+area = fused.beta.census.aggregate(
+    geometry=json.dumps(poly.geometry.iloc[0].__geo_interface__), table_id="B19013"
+).wait().result()
+```
+
+`fetch` is the live path: any ACS table at any geography level straight from the Census Bureau's table-based summary file, for a table or a year the store does not hold.
+
+```python
+# Median household income of New York's 62 counties, read live from census.gov
+counties = fused.beta.census.fetch(table_id="B19013", level="county", state="36").wait().result()
+```
+
+Find table and variable ids with `fused.beta.census.variables(search="median income")`; `fused.beta.census.status()` and `fused.beta.isochrone.status()` list the datasets behind the prebuilt methods and their index state.
+
+## Where the data lives
+
+Everything the prebuilt methods read is public on fused-asset: the census hex datasets under `s3://fused-asset/census/hex_v2/`, the ACS tables under `s3://fused-asset/census/acs5_2024/`, the cell-keyed reach tables under `s3://fused-asset/misc/`, and the POI-keyed chunk files, the POI index, the rollup and the POI key under `s3://fused-asset/isochrone/`. Each is a hex dataset you can also read yourself with [`fused.h3.query`](/python-sdk/api-reference/h3) or draw with a `fused-hex` layer, as in [Visualization](/guide/h3-analytics/visualization).
+
+## Example canvases
+
+- [Iso_Examples](https://www.fused.io/workbench/yoyo/Iso_Examples): every method above as a canvas node, with maps: drive-time polygons and cells, people per contour, a delivery-coverage map, buildings within a reach, a site profile, the national reach map drawn from the rollup with no UDF, and the brand audience app.
+- [Iso_Pipeline](https://www.fused.io/workbench/yoyo/Iso_Pipeline): how the reach tables were built and shared, and the forward build for a new Overture release or travel mode.
