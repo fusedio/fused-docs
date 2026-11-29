@@ -1,17 +1,17 @@
 ---
 name: fused-render-install
-description: Use when installing, reinstalling or starting Fused Render, the desktop app that opens Fused Workbench canvases locally with a coding agent. Detects the operating system and, on Windows, asks whether to install with PowerShell or WSL.
+description: Use when installing, reinstalling or starting Fused Render on the user's machine. Detects the operating system, installs Fused Render, then offers to walk the user through signing in to Fused.
 ---
 
 # Install Fused Render
 
-Fused Render opens Workbench canvases on the user's machine, with the live Workbench next to an AI chat. Guide with screenshots: https://docs.fused.io/workbench/fused-render.md
+Install Fused Render on the user's machine. Source code and releases: https://github.com/fusedio/fused-render. Guide with screenshots: https://docs.fused.io/workbench/fused-render.md
 
 ## 1. Detect the operating system
 
 Check the OS before running anything, then follow only its section below.
 
-- **macOS**: `uname -s` prints `Darwin`. The app needs Apple silicon (`uname -m` prints `arm64`) and macOS 11 or later.
+- **macOS**: `uname -s` prints `Darwin`. Needs macOS 11 or later. `uname -m` prints `arm64` on Apple silicon and `x86_64` on Intel.
 - **Linux**: `uname -s` prints `Linux` and `/proc/version` does not mention `microsoft`.
 - **WSL**: `uname -s` prints `Linux` and `grep -qi microsoft /proc/version` succeeds. Use the WSL section.
 - **Windows**: a PowerShell or Command Prompt shell (`$env:OS` or `%OS%` is `Windows_NT`). **Ask the user** whether to install with **PowerShell** (native Windows) or **WSL** (Ubuntu inside Windows). Don't choose for them. If native Windows fails, suggest WSL.
@@ -22,13 +22,33 @@ Before installing, check for an existing install: `uv tool list` lists `fused-re
 
 ### macOS
 
-With Homebrew (`brew --version` works):
+Pick the method yourself, in this order, without asking the user: the `.dmg`, then the `.pkg` if the `.dmg` fails, then Homebrew.
+
+**1. The `.dmg`.** https://render.fused.io/latest.json has the current download URLs. On Apple silicon:
+
+```bash
+J=$(curl -fsSL https://render.fused.io/latest.json)
+DMG_URL=$(echo "$J" | sed -n 's/.*"dmg_url": *"\([^"]*\)".*/\1/p')
+DMG_SHA=$(echo "$J" | sed -n 's/.*"dmg_sha256": *"\([^"]*\)".*/\1/p')
+curl -fL -o /tmp/FusedRender.dmg "$DMG_URL"
+echo "$DMG_SHA  /tmp/FusedRender.dmg" | shasum -a 256 -c -
+hdiutil attach -nobrowse -readonly /tmp/FusedRender.dmg
+ditto "/Volumes/Fused Render/Fused Render.app" "/Applications/Fused Render.app"
+hdiutil detach "/Volumes/Fused Render"
+open -a "Fused Render"
+```
+
+On Intel, download `FusedRender-<version>-x86_64.dmg` instead, with the `version` from `latest.json`: `https://github.com/fusedio/fused-render/releases/latest/download/FusedRender-<version>-x86_64.dmg`. It has no checksum in `latest.json`, so skip the `shasum` line. The Intel build has no local AI model runners.
+
+To reinstall, quit the app first (`osascript -e 'quit app "Fused Render"'`) and delete `/Applications/Fused Render.app` before the `ditto`.
+
+**2. The `.pkg`.** Download `pkg_url` from `latest.json` and run `open` on it. The macOS Installer opens, and the user clicks through it; it puts the app in Applications.
+
+**3. Homebrew**, if `brew --version` works:
 
 ```bash
 brew install --cask fusedio/tap/fused-render
 ```
-
-Without Homebrew, send the user to https://render.fused.io to download the `.pkg` (installs into Applications for them) or the `.dmg` (drag **Fused Render** into Applications). Then they open **Fused Render** from Applications.
 
 ### Windows (PowerShell)
 
@@ -87,27 +107,29 @@ fused-render
 
 ## 3. Check it runs
 
-`fused-render` starts the app and opens it. It serves on `http://127.0.0.1:1777/` by default; the port can differ, for example `1778`. If the command isn't found, open a new shell (`uv tool update-shell` changes `PATH` for new shells only) and try again.
+The app opens its own window, and `fused-render` starts it from a uv install. It serves on `http://127.0.0.1:1777/`. If another program already holds port 1777, it takes the next free port, so read the URL the app opens instead of assuming 1777. On macOS the port is in `~/Library/Application Support/fused-render/server.port`.
 
-## 4. Before the user signs in: free port 3000
+If the `fused-render` command isn't found, open a new shell (`uv tool update-shell` changes `PATH` for new shells only) and try again.
 
-Signing in to Fused expects to open `localhost:3000`. A local server already listening there stops the sign-in from finishing. Check it:
+## 4. Sign in to Fused
+
+Once Fused Render runs, ask the user whether to sign in to their Fused account. Signing in gives them Fused Workbench and their canvases in Fused Render. If they say no, stop here.
+
+First, free port 3000. Signing in expects to open `localhost:3000`, and a local server already listening there stops the sign-in from finishing. Check it:
 
 - macOS, Linux, WSL: `lsof -iTCP:3000 -sTCP:LISTEN` (or `ss -ltn 'sport = :3000'`)
 - Windows PowerShell: `Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue`
 
 If something is listening, tell the user what it is and ask them to stop it. Don't stop it yourself.
 
-## 5. Hand over to the user
-
-Signing in happens in the app, so give the user these steps:
+Signing in happens in the app, so walk the user through these steps:
 
 1. Select **Settings** → *Preferences*.
 2. In **Integrations**, turn on **Enable Fused Workbench**, then **Fused hosted**.
 3. Select **Sign in**. Select the **Open the sign-in page** link that appears, and finish signing in at fused.io.
 4. Select **Home**, then **+ Canvas** under **Canvases** to open or create a canvas.
 
-They also need a Fused account and an account for each coding agent they use. Claude Code is the default agent; others are turned on in **Preferences > Coding agents**.
+They also need an account for each coding agent they use. Claude Code is the default agent; others are turned on in **Preferences > Coding agents**.
 
 ## Troubleshooting on WSL
 
