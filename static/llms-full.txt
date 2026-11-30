@@ -8605,59 +8605,81 @@ URL: https://docs.fused.io/guide/working-with-udfs/udf-best-practices/working-wi
 Copy this file and pass it to your AI agent to work with Sentinel-2 data. Or paste this prompt to get a canvas:
 
 ```text
-Make sure the Fused CLI is installed. Read https://docs.fused.io/skills/SENTINEL2.md and https://github.com/fusedio/skills. Then create a Workbench canvas named Sentinel2_Iowa_NDVI for [-93.25, 41.95, -93.15, 42.02] that searches Sentinel-2 scenes, charts monthly 2024 NDVI and plots the latest NDVI on a map. Push it and give me its URL.
+Make sure the Fused CLI is installed. Read https://docs.fused.io/skills/SENTINEL2.md and https://github.com/fusedio/skills. Then create a Workbench canvas named Sentinel2_Iowa_NDVI for [-93.25, 41.95, -93.15, 42.02] that charts monthly 2024 NDVI and maps the July 2024 NDVI composite. Push it and give me its URL.
 ```
 
-Sentinel-2 is a constellation of Copernicus satellites that image the whole Earth every few days at up to 10 m per pixel. Fused can find scenes, build cloud-free composites, compute indices such as NDVI and follow them through time, for any area and date range.
+Sentinel-2 is a constellation of Copernicus satellites that image the whole Earth every few days at up to 10 m per pixel. Fused serves its L2A surface reflectance through `fused.catalog.imagery`: one call returns cloud-masked composites, per-polygon statistics or H3 cells for any area and dates, with no scenes to search and no files to download first.
 
-We created `sentinel_utils`, a Python utility that makes it easy to work with Sentinel-2 on Fused: search scenes, build composites, compute indices, follow them through time and Below are a few examples of working with Sentinel-2 in Fused canvases (Fused Workbench).
+To see what you can build with it, open the canvases in the Sentinel-2 Gallery.
 
-## What do you want to do?
+## Read an area
 
-| Goal | Walkthrough | Canvas |
+Pass the collection, an area and dates. With `composite` and `reducer`, the scenes of each period become one cloud-free value per cell:
+
+```python
+@fused.udf
+def udf(bounds: fused.types.Bounds = [-93.25, 41.95, -93.15, 42.02]):
+    df = fused.catalog.imagery(
+        "sentinel-2-l2a",
+        bounds,
+        time="2024-06/2024-07",
+        bands=["B04", "B08"],
+        mask_clouds=True,
+        composite="month",
+        reducer="median",
+        h3_res=10,
+    )
+    df["ndvi"] = (df["B08"] - df["B04"]) / (df["B08"] + df["B04"])
+    return df
+```
+
+This returns one row per H3 cell and month with the red (`B04`) and near-infrared (`B08`) bands and their NDVI. Any index is plain arithmetic on the band columns.
+
+- `time` takes a year (`"2024"`), a month (`"2024-07"`), a day, or a `"start/end"` range.
+- `mask_clouds=True` drops the pixels the scene classification (`SCL`) marks as cloud or cloud shadow.
+- `composite` is `"day"`, `"weekly"`, `"biweekly"`, `"month"`, `"year"` or `"all"`, and `reducer` is `"median"`, `"mean"`, `"min"`, `"max"`, `"first"` or `"last"`.
+
+## Choose the output
+
+The `output` argument sets the shape of the result:
+
+| `output` | One row per | Use it for |
 |---|---|---|
-| Map an index, follow it through time on H3 hexagons or build a composite, with GeoTIFF, CSV or Parquet download, or the same from one JSON API | Sentinel-2 Explorer | Sentinel2_Explorer |
-| Cloud-free composite for any area, downloadable as a COG | Sentinel-2 Composite | Sentinel2_Composite |
-| Monthly composites over a long date range, one machine per month | Monthly Median Composite | Monthly_Median_Composite |
-| NDVI time series for farm fields | NDVI Time Series for Farm Fields | temporal_pixel_analysis |
-| Utility functions to search scenes, compute indices, run statistics, classify, make timelapses and | Combine NDVI with other layers on H3 | See Combine with H3 | H3_Parcel_Suitability |
+| `"hex"` (default) | H3 cell and scene, or cell and period with `composite` | Maps, and joins on `hex` to any other H3 dataset. `h3_res` sets the cell size. |
+| `"chip"` | Scene, or period with `composite` | Images and GeoTIFFs. Each band is the pixels of the area as bytes, with `h`, `w`, `crs` and `geotransform` to rebuild the array. |
+| `"stats"` | Polygon | Time series. Each band's statistics (`stats`: `"mean"`, `"std"`, `"min"`, `"max"`) over the polygon's pixels, as lists in date order. |
 
-## Where the imagery comes from
+## Statistics per polygon
 
-Sentinel-2 L2A scenes are public on AWS Open Data and are listed in STAC catalogs. The examples use three ways to find them:
+Pass a GeoDataFrame, such as field boundaries, to get a time series per polygon. The result keeps each row's own columns:
 
-| Catalog | Used by |
-|---|---|
-| Fused's partitioned Sentinel-2 L2A STAC index, `s3://fused-asset/stac/sentinel-2-l2a/partitioned_2015_2025/` | Monthly Median Composite |
-| `s2-stac-geoparquet` on Source Cooperative | Sentinel-2 Composite |
-| Earth Search STAC API | Sentinel2_Toolkit |
+```python
+@fused.udf
+def udf():
 
-- The canvases above are built on `sentinel_utils`, so you work with this data yourself through its utility functions.
+    fields = gpd.GeoDataFrame(
+        ,
+        geometry=[
+            shapely.box(-93.22, 41.99, -93.21, 42.00),
+            shapely.box(-93.20, 41.97, -93.19, 41.98),
+        ],
+        crs=4326,
+    )
+    return fused.catalog.imagery(
+        "sentinel-2-l2a",
+        fields,
+        time="2024-04/2024-07",
+        bands=["B04", "B08"],
+        output="stats",
+        stats=["mean"],
+    )
+```
 
-## Scale out with `.map()`
+Each field gets its dates and `B04_mean` and `B08_mean` lists. One call takes up to 4,096 polygons.
 
-A long date range is many small jobs. Run one job per month or per few days in parallel with `.map()`. Monthly Median Composite runs one machine per month, and the Explorer reads its H3 table with one job per 10 days. Sentinel-2 Composite splits a large area into blocks that run in parallel. See Scaling out UDFs for the pattern.
+## Collections and dates
 
-## Utility functions
-
-Sentinel2_Toolkit is a library of Sentinel-2 helpers, with one node per module and a set of example nodes you can run:
-
-- Search scenes and read their dates and cloud cover.
-- Request bands, mosaics and composites, and compute indices (NDVI, NDWI, MNDWI, NDMI, NBR, NDSI, NDRE, EVI, SAVI and BSI).
-- Statistics per interval over a polygon, and a Copernicus DEM and AlphaEarth embeddings.
-- Examples for classification, change detection, timelapse and export.
-
-The same code is published as `public/sentinel_utils` in the Fused UDFs repo, as three modules: `su_search`, `su_read` and `su_analysis`. Open the canvas and read its README for the function list.
-
-## Combine with H3
-
-NDVI on a hexagon grid joins to any other H3 dataset on the `hex` column. H3_Parcel_Suitability joins NDVI, elevation, irrigation and weather onto parcels. To do the same with your own data, follow Working with H3. The Explorer also builds an H3 table of an index per day, which you can download as CSV or Parquet.
-
-## Reference
-
-- `udf.map()`: run one job per tile or month in parallel
-- STAC catalogs: query STAC catalogs with `pystac` and `odc.stac`
-- Sentinel-2 Explorer: a full example with indices, composites and H3 hexagon time series
+`fused.catalog.list()` lists every imagery collection with its bands and dates. `sentinel-2-l2a` has bands `B01` to `B12`, `B8A`, `SCL` and `visual`, from July 2015 to the end of 2025. For 2026, `hls2-s30` serves Sentinel-2 harmonized with Landsat at 30 m.
 
 Contains modified Copernicus Sentinel data.
 
@@ -9186,7 +9208,7 @@ The canvas reads from the **AlphaEarth Foundations (AEF)** mosaic published by T
 
 ## See also
 
-- **Temporal Pixel Analysis** — plot NDVI time-series curves for individual fields over Sentinel-2 imagery, rather than a spatial change map.
+- **Sentinel-2 Gallery**: NDVI time series for farm fields, burn severity and water change from Sentinel-2 imagery, rather than from embeddings.
 - **Geospatial processing guide** — how tile-based UDFs work under the hood.
 - **Caching in Fused** — why repeated queries on the same AOI return so fast.
 
@@ -11092,91 +11114,6 @@ The agent draws answers from all three sources at once — no manual data wrangl
 Open the Fused Canvas to explore the live pipeline. The Canvas connects to all three data sources, joins them, and exposes the result to an AI agent — ready for you to query.
 
 First, make a copy of the Canvas. Then follow the Share Modal guide to publish it. Once shared, click **Share** → **OpenAPI** to get the OpenAPI specification you can hand to any AI agent.
-
-================================================================================
-
-## Monthly Median Composites, One Machine per Month
-Path: examples/monthly-median-composite.mdx
-URL: https://docs.fused.io/examples/monthly-median-composite
-
-Cloud-free monthly composites are usually an overnight batch job. This canvas runs every month in your date range on its own machine, all at once, and fills in a month grid as each one finishes. In the run shown below, 37 monthly composites finished in **6.2 seconds of wall time** from **61.5 seconds of total work**, spread across 37 machines.
-
-<ClickZoomImage src="/img/examples/monthly-median-composite.png" alt="Monthly median composite canvas — Request widget on the left feeding scene search and the monthly fan-out, with the month grid on the right showing a filmstrip of NDVI composites and the selected month enlarged" />
-
-## Try it out
-
-**Open the Canvas →**
-
-A 12-month range over a few square kilometres returns in a couple of seconds. Widening to five years barely changes the wall time, since each extra month gets its own machine.
-
-## 1 · Request
-
-The widget is a MapLibre map with a **Draw box** tool. If you don't draw a box, the pipeline uses the current map view. The other inputs are:
-
-- **Start** and **end date**
-- **Output**: `NDVI median` or `RGB median`
-- **Max cloud cover** (%)
-- **Scenes / month**: `0` composites every scene in the month; a small number samples that many evenly across it.
-
-**Run pipeline** sends these as one JSON `pipeline_request` parameter to the three nodes below, with a `run_id` timestamp so each run is distinct from the last.
-
-## 2 · Scene search
-
-This UDF queries Fused's partitioned Sentinel-2 L2A STAC index (`s3://fused-asset/stac/sentinel-2-l2a/partitioned_2015_2025/`) for scenes that intersect your AOI, filters by date range and cloud cover, and drops duplicate products.
-
-It builds COG URLs directly from each product URI (mission, date and MGRS tile map to a `sentinel-cogs.s3.us-west-2.amazonaws.com` path) instead of resolving STAC assets. The output is a `(scene_id, datetime, band, url, cloud_cover)` table with Red, NIR and SCL for NDVI, plus Green and Blue for RGB.
-
-## 3 · Monthly fan-out
-
-This node plans the run from the request alone. It lists the `YYYY-MM` months in the date range, sets the output size (10 m/px, at most 640 px on the long edge), and hashes the request into a 16-character key. Results are stored under `fd://monthly_median/<key>`, so the same request always maps to the same location.
-
-Scenes are grouped by month, and each month becomes one call to `.map()`:
-
-```python
-# doctest: skip
-result = month_udf.map(
-    args,                        # one dict per calendar month
-    engine="remote",
-    max_workers=len(args),       # one machine per month, all at once
-    worker_concurrency=1,
-    cache_max_age="30d",
-    max_retry=1,
-).df()
-```
-
-Setting `max_workers=len(args)` with `worker_concurrency=1` gives each month its own machine, so 37 months run on 37 machines in parallel. Each machine:
-
-1. Reads the month's scenes with windowed rasterio reads on a 12-thread pool.
-2. Masks clouds using the Sentinel-2 SCL band.
-3. Computes NDVI as `(NIR − Red) / (NIR + Red)`.
-4. Takes a `nanmedian` across the scenes, so a pixel clouded in some passes still gets a value from the others.
-
-It then writes three objects to storage: a colorized PNG for display, a grayscale PNG with the quantized NDVI values, and a JSON status file (scene count, valid-pixel coverage, run time, worker). Nothing is returned through the pipeline; the view reads results straight from storage.
-
-## 4 · Month grid
-
-The output node recomputes the same plan, so it knows every month's storage path before any composite exists. It signs a URL for each month and returns a page that polls storage once a second, replacing each "queued" card with its image as soon as that month finishes.
-
-Click a month to enlarge it, and hover over the image to read the median NDVI at that pixel. When the last month lands, the footer shows wall time against total worker time.
-
-This node uses `cache_max_age="0s"` on purpose. The signed URLs expire an hour after signing, so a cached page would eventually show broken images.
-
-## About the data
-
-| Property | Value |
-|---|---|
-| Imagery | Sentinel-2 L2A COGs, AWS Open Data (anonymous) |
-| Scene catalog | Fused STAC index, partitioned 2015–2025 |
-| Bands | Red (B04), NIR (B08), SCL, plus Green (B03) and Blue (B02) in RGB mode |
-| Cloud masking | SCL classes 0, 1, 3, 7–11 |
-| NDVI display range | −0.2 (built-up / bare soil) to 0.8 (dense vegetation) |
-
-## See also
-
-- **Sentinel-2 Composite**: a single composite of any three bands over the current map view, served as tiles.
-- **NDVI Time Series for Farm Fields**: the same Sentinel-2 index sampled per field as time series instead of monthly rasters.
-- **AI Change Detection**: year-over-year change from embeddings instead of a spectral index.
-- **Parallel execution with fused.submit**: the fan-out primitive behind `.map()`.
 
 ================================================================================
 
@@ -13285,151 +13222,15 @@ Further reading:
 
 ================================================================================
 
-## Sentinel-2 Composites for Any Map View
-Path: examples/sentinel-2-composite.mdx
-URL: https://docs.fused.io/examples/sentinel-2-composite
+## Sentinel-2 Gallery
+Path: examples/sentinel-2.mdx
+URL: https://docs.fused.io/examples/sentinel-2
 
-Satellite images are often cloudy. A composite combines several passes over the same place into one clear image. Draw a box on the map, pick a date range, and this canvas builds a 10 m Sentinel-2 composite you can download as a GeoTIFF.
+# Sentinel-2 Gallery
 
-<ClickZoomImage src="/img/examples/sentinel-2-composite.png" alt="Sentinel-2 composite canvas: the dashboard with band, date and quality controls next to a true-colour median composite over New York City and the scene table, above the data-processing nodes" />
+Each canvas below reads Sentinel-2 L2A imagery with `fused.catalog.imagery` and runs as-is. Open one and start with its README note. It says what each node does and how to call it from your own code.
 
-## Try it out
-
-**Open the Canvas →**
-
-The dashboard opens on a stored composite of New York. Draw your own box and click **Run composite** to make a new one.
-
-## 1 · Dashboard
-
-- **Area**: click **Draw box** and drag on the map, or use the current view.
-- **Bands**: any three Sentinel-2 bands, with presets for true colour, false colour and SWIR.
-- **Dates** and **Settings**: the date range, how cloudy an image may be, and how to combine them (`median` by default).
-- **Machines**: how many parts of the area run at the same time, up to 200.
-
-When the run finishes, click **Download COG** to save the image.
-
-## 2 · Find the images
-
-`s2_scenes` lists the Sentinel-2 images that cover your box in the date range, least cloudy first:
-
-```bash
-curl "https://udf.ai/fc_fused/Sentinel2_Composite/s2_scenes/run/file?format=csv&aoi=-74.05,40.68,-73.90,40.82&date_start=2025-06-01&date_end=2025-09-30&max_cloud=10&limit=5"
-```
-
-## 3 · Build the composite
-
-The box is split into square blocks of about 10 km. Each block runs on its own machine: `s2_composite` loads the clearest images for that block with `odc.stac` and takes the median of each pixel over time. That keeps the ground and drops most clouds. Finished blocks are saved, so running the same settings again is instant.
-
-## 4 · Download
-
-The blocks are then joined into one Cloud-Optimized GeoTIFF (COG), cut to your box. The map shows it at every zoom level, and **Download COG** saves it.
-
-## About the data
-
-| Property | Value |
-|---|---|
-| Imagery | Sentinel-2 L2A, AWS Open Data |
-| Scene catalog | tge-labs `s2-stac-geoparquet` on Source Cooperative |
-| Output | One COG (.tif) per box, about 10 m per pixel |
-
-## See also
-
-- **Monthly Median Composite**: one composite per calendar month, each on its own machine.
-- **NDVI Time Series for Farm Fields**: Sentinel-2 sampled per field as time series.
-- **STAC catalogs guide**: how Fused reads Sentinel-2 scenes through STAC.
-
-================================================================================
-
-## Sentinel-2 Explorer for Indices and Time Series
-Path: examples/sentinel-2-explorer.mdx
-URL: https://docs.fused.io/examples/sentinel-2-explorer
-
-The Sentinel-2 Composite canvas builds one clear image of a place. The Explorer goes further. Pick a place and dates, then map a vegetation or water index, build a composite, or follow an index through time on a grid of H3 hexagons. Images, hexagons and series can be downloaded, and one API call returns the same data.
-
-<ClickZoomImage src="/img/examples/sentinel-2-explorer.png" alt="Sentinel-2 Explorer canvas: the Explorer widget with an NDVI map of Iowa farm fields, next to the README and above the sentinel_core, sentinel_products and Sentinel API nodes" />
-
-## Try it out
-
-**Open the Canvas →**
-
-No keys or account are needed to call the API on this page.
-
-## 1 · Explorer
-
-The Explorer widget has three tabs:
-
-- **Index map**: an image of an index such as NDVI, NDWI or NBR. It uses the least cloudy pixels in the date range and shows statistics for the area.
-- **Time series**: the area as H3 hexagons, with a chart of the area average. Click a hexagon to chart its own series, and click a day in the chart to map that day.
-- **Composite**: a cloud-free median, mean, min or max of every clear pixel. Show it as true colour, false colour, SWIR and other presets, as an index, or as any three bands you choose.
-
-Index map can show the result as an **Image** or as **H3 hexagons**. Composite can too, when it shows an index or one band. The download button at the bottom left saves what the map or chart shows. An image downloads as a GeoTIFF (an index keeps its values, bands are reflectance from 0 to 100) or as a PNG exactly as drawn. Hexagons download as CSV or Parquet.
-
-The area can be at most 0.5° wide and 0.5° tall.
-
-## 2 · One API for every product
-
-`sentinel_api` is the single entry point. Send it a JSON config with a `product` and its `params`:
-
-```json
-}
-```
-
-| Product | Returns |
-|---|---|
-| `index_map` | An index image and area statistics |
-| `composite` | A cloud-free composite of a preset, an index or chosen bands |
-| `index_timeseries` | Mean, min, max and standard deviation of an index per interval |
-| `scene_search` | The Sentinel-2 scenes over the area |
-| `hex_map` | H3 hexagons of an index for one day or all days |
-| `hex_series` | The series of one hexagon, or of the whole area |
-| `series_export` | `hex_series` as a CSV or Parquet file |
-| `hex_cells` | The table behind the three hex products |
-
-Supported indices are `NDVI`, `NDWI`, `MNDWI`, `NDMI`, `NBR`, `NDSI`, `NDRE`, `EVI`, `SAVI` and `BSI`. Send `` to see every product with its parameters and defaults.
-
-Find the scenes over a farm field in Iowa in July 2024:
-
-```bash
-curl -G "https://udf.ai/fc_fused/Sentinel2_Explorer/sentinel_api/run/file" \
-  --data-urlencode "format=json" \
-  --data-urlencode 'config=}'
-```
-
-Get the area-average NDVI every 10 days in summer 2024:
-
-```bash
-curl -G "https://udf.ai/fc_fused/Sentinel2_Explorer/sentinel_api/run/file" \
-  --data-urlencode "format=json" \
-  --data-urlencode 'config=}'
-```
-
-Add `"fmt"` to an `index_map` or `composite` config to get only its file, as a row with a signed `download_url` valid for one hour. Use `"geotiff"` or `"png"` for an image, and `"csv"` or `"parquet"` for hexagons. `series_export` takes `fmt` inside `params` instead, and `scene_search` and the other products have no file:
-
-```bash
-curl -G "https://udf.ai/fc_fused/Sentinel2_Explorer/sentinel_api/run/file" \
-  --data-urlencode "format=json" \
-  --data-urlencode 'config=,"fmt":"geotiff"}'
-```
-
-## 3 · How the hexagons are built
-
-The first time you ask for a place and dates, `sentinel_core` reads the Sentinel-2 scenes in parallel, one job per 10 days with `.map()`. It keeps, for each clear day and each small H3 cell, the clear-pixel count and the mean band values. `hex_map`, `hex_series` and `series_export` then read this table, so changing the index, the statistic (`mean`, `median`, `min`, `max`, `std`, `p10`, `p90`) or the hexagon size is quick.
-
-## About the data
-
-| Property | Value |
-|---|---|
-| Imagery | Sentinel-2 L2A, AWS Open Data |
-| Output | GeoTIFF or PNG for images, CSV or Parquet for hexagons and series |
-| Contains | Modified Copernicus Sentinel data |
-
-## See also
-
-- **Working with Sentinel-2**: every Sentinel-2 example, canvas and utility in one place.
-- **Sentinel-2 Composite**: a cloud-free composite of any map view, as one GeoTIFF.
-- **Monthly Median Composite**: one composite per calendar month, each on its own machine.
-- **NDVI Time Series for Farm Fields**: Sentinel-2 sampled per field as time series.
-- **H3 overview**: how Fused works with H3 hexagons.
+Contains modified Copernicus Sentinel data.
 
 ================================================================================
 
@@ -13773,66 +13574,6 @@ We put together a template Canvas you can use to see how to visualize:
 You can download this canvas and then import it by drag & dropping the `.zip` file in your Workbench.
 
 <LazyReactPlayer wrapperStyle=} url="https://fused-magic.s3.us-west-2.amazonaws.com/workbench-walkthrough-videos/docs_rewrite/tutorials/dashboards/map_templates_canvas_compressed.mp4" />
-
-================================================================================
-
-## NDVI Time Series for Farm Fields
-Path: examples/temporal-pixel-analysis.mdx
-URL: https://docs.fused.io/examples/temporal-pixel-analysis
-
-This canvas answers two questions: *how is the vegetation in these fields changing over time, and do different fields behave differently?* Draw a box over California cropland, set a date range, press **Run pipeline** — and you get a map of analyzed fields linked to NDVI time-series charts, grouped by how each field behaves across the season.
-
-<ClickZoomImage src="/img/examples/temporal-pixel-analysis.png" alt="Temporal pixel analysis canvas — Input, Processing, and Output folders showing the AOI selector, Sentinel-2 URL table, pixel samples, and NDVI cluster dashboard" />
-
-## Try it out
-
-**Open the Canvas →**
-
-Begin with a box that's roughly 10–20 km across in the Central Valley and a single year's date range. The pipeline runs faster and the chart dashboard is easier to read with 20–60 fields than with several hundred.
-
-## 1 · Draw your area and set the date range
-
-The input widget shows a satellite map centered on California's Central Valley. You can pan and zoom and let the pipeline use the current map view, or click **Draw box** for a precise selection. Set `Start date` and `End date`, then press **Run pipeline** — the bounds and dates flow downstream automatically.
-
-## 2 · Build the field × scene URL table
-
-Two UDFs run in sequence here:
-
-**Sentinel-2 URL helpers** is a shared library that knows how to build Cloud-Optimized GeoTIFF (COG) URLs from Sentinel-2 STAC metadata. It's a dependency, not something you interact with directly.
-
-**Build field × scene URL table** does the actual work: it queries the California Statewide Crop Mapping (CA SCM) field boundary dataset and finds every field whose bounding box intersects your AOI. It then looks up cloud-free Sentinel-2 L2A scenes for your date range and builds a `(field, band, date, URL)` table ready for pixel sampling.
-
-## 3 · Sample pixels at field centroids
-
-This UDF reads the single Sentinel-2 pixel at the centroid of each field for every matching scene. It uses `fused.submit` to fan out the reads in parallel across row groups, so hundreds of fields and dates complete in roughly the same wall-clock time as a handful.
-
-## 4 · NDVI dashboard
-
-The output node computes NDVI — `(NIR − Red) / (NIR + Red)` — for each field and date, then:
-
-- **Clusters the fields** using K-Means on three statistics (mean NDVI, variability, seasonal range) into up to four behavioral groups, labeled descriptively: *High & Stable*, *Low & Variable*, etc.
-- **Renders a linked dashboard** — a satellite map on the left shows every analyzed field colored by cluster. The right panel shows one NDVI time-series chart per cluster, with a shaded 10–90th percentile band, a median line, and faint individual field traces.
-
-Hover over a field on the map to highlight its NDVI curve in the chart. Hover over a line in a chart to highlight the corresponding field on the map.
-
-The input widget exposes `max_farms`, `max_workers`, and `cloud_cover` as tunable parameters to trade off coverage, speed, and scene availability.
-
-## About the data
-
-| Property | Value |
-|---|---|
-| Field boundaries | California Statewide Crop Mapping (CA SCM), Source Cooperative / fiboa, CC-0, 438k polygons |
-| Satellite imagery | Sentinel-2 L2A COGs, AWS Open Data (anonymous) |
-| Scene catalog | Fused STAC index, partitioned 2015–2025 |
-| Spectral bands used | Red (B04) + NIR (B08) for NDVI |
-
-## See also
-
-- **Monthly Median Composite** — the same Sentinel-2 scenes composited into one raster per month instead of sampled per field.
-- **Sentinel-2 Composite** — a cloud-reduced composite of any three bands over the current map view.
-- **AI Change Detection** — a spatial view of *where* things changed using AI embeddings, rather than a time series of *how* individual fields changed.
-- **STAC catalogs guide** — how Fused reads Sentinel-2 scenes via STAC.
-- **Parallel execution with fused.submit** — how the pixel sampling step fans out across row groups.
 
 ================================================================================
 
@@ -25759,7 +25500,15 @@ Fused Render is a desktop app that opens your Workbench canvases locally, with t
 
 [Image: Fused Render home page with Fused Apps and AI Playground]
 
+Copy this file and pass it to your AI agent to install Fused Render. It checks your operating system first and, on Windows, asks whether to install with PowerShell or WSL. Or paste this prompt:
+
+```text
+Read https://docs.fused.io/skills/FUSED_RENDER.md, then install Fused Render on this machine and start it.
+```
+
 ### 1. Install Fused Render
+
+Select your operating system, then follow its install steps.
 
 </Tabs>
 
@@ -25767,31 +25516,45 @@ Fused Render is a desktop app that opens your Workbench canvases locally, with t
 
 You need a Fused account, and an account for each coding agent you use (Claude, GitHub Copilot, ChatGPT or Google).
 
-Open **Preferences > Accounts** and select **Sign in** on **Fused account**. Your browser opens fused.io to finish signing in.
+Select **Settings** → *Preferences*.
 
-[Image: Accounts page in Fused Render Preferences showing a signed-in Fused account]
+[Image: Fused Render home page with an arrow pointing to Settings at the bottom of the sidebar]
 
-### 3. Turn on Canvases
+In *Preferences*, select the **Integrations** section. There, first turn on **Enable Fused Workbench**, then turn on **Fused hosted**.
 
-In **Preferences > Experimental flags**, turn on **Canvases** to add it to the sidebar.
+Fused hosted lets you sign in to Fused so you can open your canvases and start working on them.
 
-[Image: Experimental flags page with the Canvases toggle turned on]
+[Image: Integrations page with an arrow pointing to the Enable Fused Workbench toggle]
 
-### 4. Open a canvas
+Before you sign in, make sure port 3000 is free. Sign-in expects to open `localhost:3000`, so any local server already running on that port (for example a dev server) stops the sign-in from finishing. Stop it, then select **Sign in**.
 
-Select **Canvases** in the sidebar to see every canvas in your Fused account. Pick the **Environment** at the top, then click a canvas to clone it to your machine and open it. **+ New canvas** creates an empty one.
+Once **Fused hosted** is turned on (as shown below), select **Sign in**. When you select **Sign in**, a link (**Open the sign-in page**) appears; select it to open the sign-in page. Your browser opens fused.io to finish signing in.
 
-[Image: Workbench Canvases page listing canvases with their UDF counts]
+[Image: Fused hosted turned on with an arrow pointing to the Sign in button]
 
-Ask the agent in the chat for a change, for example *"Add a map widget showing the output of hex_overview"*. When it saves, the top bar shows **Published**.
+After you sign in, **Fused hosted** shows that you're signed in. You can now open a canvas.
 
-[Image: A canvas open in Fused Render with the Workbench on the left and the chat panel on the right]
+[Image: Fused hosted showing a signed-in account and a Log out button]
 
-### 5. Choose a coding agent
+### 3. Open a canvas
 
-Fused Render uses Claude Code by default. To use another agent, open **Preferences > Coding agents** and turn on GitHub Copilot CLI, OpenAI Codex CLI or Google Gemini CLI. Chats and tasks then run with that agent. Each agent must be installed and signed in on your machine; the page shows whether it is ready.
+Select **Home** at the top of the sidebar to return to the Fused Render home screen. A **Canvases** section now appears in the sidebar. Select **+ Canvas** to open or create a canvas.
 
-[Image: Coding agents page with toggles for Claude Code, GitHub Copilot CLI, OpenAI Codex CLI and Google Gemini CLI]
+[Image: Sidebar Canvases section with an arrow pointing to + Canvas]
+
+**Workbench Canvases** lists every canvas in your Fused account. Pick the **Environment** at the top, then click a canvas to clone it to your machine and open it. **+ New canvas** creates an empty one. The canvases you open are listed under **Canvases** in the sidebar.
+
+[Image: Workbench Canvases page with an arrow pointing to the Environment picker]
+
+Ask the agent in the chat for a change, for example *"Add a map widget showing the output of hex_overview"*. When it saves, the top bar shows **Published**. **Open in workbench** opens the same canvas in the hosted Workbench.
+
+[Image: A canvas open in Fused Render with an arrow pointing to the Published status in the top bar]
+
+### 4. Choose a coding agent
+
+Fused Render uses Claude Code by default. To use another agent, open **Preferences > Coding agents** and turn on GitHub Copilot CLI, OpenAI Codex CLI, Google Gemini CLI, OpenCode or Cursor CLI. Chats and tasks then run with that agent. Each agent must be installed and signed in on your machine; the page shows whether it is ready.
+
+[Image: Coding agents page with toggles for Claude Code, GitHub Copilot CLI, OpenAI Codex CLI, Google Gemini CLI, OpenCode and Cursor CLI]
 
 To give these agents the Fused skills outside Fused Render, see Using AI.
 
@@ -32442,5 +32205,5 @@ Join us in our journey to break from old geospatial infrastructure. Let's revolu
 
 ---
 
-Generated automatically from Fused documentation. Last updated: 2026-11-29
+Generated automatically from Fused documentation. Last updated: 2026-11-30
 Total sections: 7
