@@ -59,17 +59,16 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
 ```
 
-Install and start Fused Render. uv downloads its own Python:
+Install Fused Render. uv downloads its own Python:
 
 ```powershell
 uv tool install --force --python 3.12 "fused-render[cli]"
 uv tool update-shell
-fused-render
 ```
 
 ### Windows (WSL)
 
-If Ubuntu isn't installed yet, run this in PowerShell, then continue inside Ubuntu. It may ask the user to restart Windows:
+Check WSL first: `wsl -l -q` in PowerShell lists the installed distributions. Only if Ubuntu isn't listed, run this in PowerShell, then continue inside Ubuntu. It may ask the user to restart Windows:
 
 ```powershell
 wsl --install -d Ubuntu
@@ -87,7 +86,7 @@ uv tool install --force "fused-render[cli]"
 uv tool update-shell
 ```
 
-Restart the shell, then run `fused-render`. The `sudo` commands ask for the user's Ubuntu password, so tell them before you run them.
+The `sudo` commands ask for the user's Ubuntu password, so tell them before you run them. Don't start `fused-render` yourself; see [Start it](#3-start-it).
 
 ### Linux
 
@@ -102,12 +101,18 @@ Or install it as a Python package with uv (https://docs.astral.sh/uv/getting-sta
 
 ```bash
 uv tool install --force "fused-render[cli]"
-fused-render
+uv tool update-shell
 ```
 
-## 3. Check it runs
+## 3. Start it
 
-The app opens its own window, and `fused-render` starts it from a uv install. It serves on `http://127.0.0.1:1777/`. If another program already holds port 1777, it takes the next free port, so read the URL the app opens instead of assuming 1777. On macOS the port is in `~/Library/Application Support/fused-render/server.port`.
+The macOS app and the Linux AppImage open their own window, so start them yourself.
+
+A uv install (Windows PowerShell, WSL, Linux) runs as the `fused-render` server in a terminal, and it stops when that terminal closes. Agent shells often sandbox or reap background processes, so `nohup fused-render &` or `setsid` from your shell can die without an error. Don't start it from your shell. Tell the user:
+
+> Open a new terminal tab (on WSL, a new Ubuntu tab), run `fused-render`, and leave that tab open while you use Fused Render.
+
+Wait until they confirm it's running, then check it. It serves on `http://127.0.0.1:1777/`. If another program already holds port 1777, it takes the next free port, so read the URL the app opens instead of assuming 1777. On macOS the port is in `~/Library/Application Support/fused-render/server.port`.
 
 If the `fused-render` command isn't found, open a new shell (`uv tool update-shell` changes `PATH` for new shells only) and try again.
 
