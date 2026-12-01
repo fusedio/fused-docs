@@ -1,6 +1,6 @@
 # API reference pipeline — fused-docs
 
-`docs/python-sdk/top-level-functions.mdx`, the `api`, `options`, `jobpool`, `udf` and `h3` pages in `docs/python-sdk/api-reference/`, every page in `docs/cli/`, and the **Query parameters** table in `docs/rest-api/h3.mdx` are **generated**. Never edit these directly.
+`docs/python-sdk/top-level-functions.mdx`, the `api`, `bbox`, `catalog`, `h3`, `jobpool`, `options`, `table` and `udf` pages in `docs/python-sdk/api-reference/`, every page in `docs/cli/`, and the **Query parameters** table in `docs/rest-api/h3.mdx` are **generated**. Never edit these directly.
 
 ---
 

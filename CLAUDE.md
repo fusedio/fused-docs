@@ -10,7 +10,7 @@ Each section has a distinct purpose and writing voice. Put content in the right 
 |---|---|---|---|
 | **Guide** | `docs/guide/` | Explore all aspects of Fused — concepts, setup, workflows | Concept-first. Explain the why, then the how. Link to API Reference for method details. |
 | **Examples** | `docs/examples/` | Hands-on, concrete things you can build | Task-first. Show the code, explain what it does. Link back to Guide for concepts, API Reference for method signatures. |
-| **Python SDK** | `docs/python-sdk/` | Exhaustive reference for the `fused` Python API | `top-level-functions.mdx` and the `api`, `options`, `jobpool`, `udf` and `h3` pages in `api-reference/` are generated, so do not hand-edit them: every method, every parameter, no prose beyond the docstring. The other pages are hand-written. |
+| **Python SDK** | `docs/python-sdk/` | Exhaustive reference for the `fused` Python API | `top-level-functions.mdx` and the `api`, `bbox`, `catalog`, `h3`, `jobpool`, `options`, `table` and `udf` pages in `api-reference/` are generated, so do not hand-edit them: every method, every parameter, no prose beyond the docstring. The other pages are hand-written. |
 | **Widget API** | `docs/widget-api/` | Reference for all available Fused widgets and their configuration | Schema-driven. Exhaustive props list, show minimal and full examples. |
 | **REST API** | `docs/rest-api/` | Reference for the Fused HTTP API, one page per resource | Reference-style. Endpoint, scope, parameters table and one `curl` example per endpoint. Pages are hand-written, except the generated `GET /h3/query` parameter table. |
 | **CLI Reference** | `docs/cli/` | One page per `fused` CLI command — flags, subcommands, examples | Reference-style. One page per top-level command. Flags table + examples, no prose beyond what's needed to understand the flag. |
@@ -52,7 +52,7 @@ For code that requires credentials or external services, note this in the doc wi
 
 ## Do not
 
-- Hand-edit `docs/python-sdk/top-level-functions.mdx`, the `api`, `options`, `jobpool`, `udf` and `h3` pages in `docs/python-sdk/api-reference/`, or any file in `docs/cli/`. These are generated from fused-py source (the CLI pages from the `fused` Click command tree). Edit the generator (`utils/generate_reference_docs.py`) or the CLI command definitions in fused-py instead.
+- Hand-edit `docs/python-sdk/top-level-functions.mdx`, the `api`, `bbox`, `catalog`, `h3`, `jobpool`, `options`, `table` and `udf` pages in `docs/python-sdk/api-reference/`, or any file in `docs/cli/`. These are generated from fused-py source (the CLI pages from the `fused` Click command tree). Edit the generator (`utils/generate_reference_docs.py`) or the CLI command definitions in fused-py instead.
 - Hand-edit the **Query parameters** table in `docs/rest-api/h3.mdx`. `utils/generate_rest_reference.py` builds it from the deployed server's OpenAPI spec, and every fused-py release reruns it. Change a description in the generator's `ROWS`, then run `python3 utils/generate_rest_reference.py`.
 - Use `npm run serve` to validate — dev mode hides MDX rendering errors that only surface in the SSG production build. Always use `npm run build`.
 - Document code you haven't run yourself.
