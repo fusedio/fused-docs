@@ -7,7 +7,7 @@ description: Use when working with Sentinel-2 L2A imagery on Fused through `fuse
 
 `fused.catalog.imagery("sentinel-2-l2a", ...)` reads Sentinel-2 L2A surface reflectance for any area and dates in one call: cloud-masked composites, per-polygon statistics, or H3 cells. There is no scene search and nothing to download first. Rules for every Fused task (accounts, errors, expected outputs): https://docs.fused.io/skills/SKILL.md
 
-Guide: https://docs.fused.io/guide/working-with-udfs/udf-best-practices/working-with-sentinel-2
+Guide: https://docs.fused.io/guide/working-with-udfs/udf-best-practices/working-with-sentinel-2.md
 
 ## The collection
 
@@ -98,6 +98,6 @@ Expect a GeoDataFrame with one row per field: its own columns and geometry, then
 
 ## More
 
-- **Examples** (public canvases): an explorer for composites, monthly images and time series, NDVI time series grouped per farm field, and classic algorithms (land-cover clustering, burn severity, water change, timelapse) → https://docs.fused.io/examples/sentinel-2
+- **Examples** (public canvases): an explorer for composites, monthly images and time series, NDVI time series grouped per farm field, and classic algorithms (land-cover clustering, burn severity, water change, timelapse, field phenology) → https://docs.fused.io/examples/sentinel-2.md
 
 Contains modified Copernicus Sentinel data.
