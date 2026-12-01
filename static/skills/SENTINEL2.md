@@ -1,75 +1,103 @@
 ---
 name: fused-sentinel2
-description: Use when working with Sentinel-2 L2A imagery on Fused through `sentinel_utils`: scene search, cloud-free composites, NDVI and other indices, area time series, terrain, GeoTIFF export, H3 hexagons, or many requests in parallel.
+description: Use when working with Sentinel-2 L2A imagery on Fused through `fused.catalog.imagery`: cloud-free composites, NDVI and other indices, time series per area or per field, images as arrays, or H3 cells.
 ---
 
 # Sentinel-2 on Fused
 
-`sentinel_utils` covers Sentinel-2 L2A: scene search, cloud-free composites, indices (NDVI and more), time series, terrain, GeoTIFF export and H3 hexagons. Rules for every Fused task (accounts, errors, expected outputs): https://docs.fused.io/skills/SKILL.md
+`fused.catalog.imagery("sentinel-2-l2a", ...)` reads Sentinel-2 L2A surface reflectance for any area and dates in one call: cloud-masked composites, per-polygon statistics, or H3 cells. There is no scene search and nothing to download first. Rules for every Fused task (accounts, errors, expected outputs): https://docs.fused.io/skills/SKILL.md
 
-## Set up
+Guide: https://docs.fused.io/guide/working-with-udfs/udf-best-practices/working-with-sentinel-2.md
 
-```bash
-pip install "fused[raster,vector]" odc-stac rio-tiler h3 nest_asyncio
-fused workbench login          # opens the browser; check with `fused workbench whoami`
-```
+## The collection
 
-```python
-import fused
+`fused.catalog.list()` returns one row per imagery collection with `name`, `bands`, `time_min` and `time_max`. For `sentinel-2-l2a`: bands `B01` to `B09`, `B11`, `B12`, `B8A`, `SCL`, `AOT`, `WVP` and `visual_b1` to `visual_b3` (the three bands of the true-colour image), from 2015-07-11 to 2025-12-31. For 2026 dates use `hls2-s30` (Sentinel-2 harmonized with Landsat, 30 m, bands named `blue`, `green`, `red`, `nir`, `swir1`, `swir2`).
 
-su = fused.load("https://github.com/fusedio/udfs/tree/72d479e153f5bd74f65a1564334f8914c3df66d1/public/sentinel_utils/")
-area = [-93.25, 41.95, -93.15, 42.02]  # [west, south, east, north], EPSG:4326
-dates = ("2024-07-01", "2024-07-31")
-```
-
-Keep a commit in the URL so the code does not change under you; to upgrade, change the commit. `su.api()` lists every function with its signature and doc (77 rows: module, name, signature, doc).
-
-## Search scenes
+## Monthly NDVI on H3 cells
 
 ```python
-scenes = su.query(area, dates, cloud_cover=20)
-days = su.clearest_days(su.query(area, dates), area)
+@fused.udf
+def udf(bounds: fused.types.Bounds = [-93.25, 41.95, -93.15, 42.02]):
+    df = fused.catalog.imagery(
+        "sentinel-2-l2a",
+        bounds,
+        time="2024-06/2024-07",
+        bands=["B04", "B08"],
+        mask_clouds=True,
+        composite="month",
+        reducer="median",
+        h3_res=10,
+    )
+    df["ndvi"] = (df["B08"] - df["B04"]) / (df["B08"] + df["B04"])
+    return df
 ```
 
-- `scenes`: a GeoDataFrame, one row per scene, oldest first, with columns `id`, `datetime`, `date`, `tile_id`, `platform`, `cloud_cover`, `nodata_pct`, `crs`, `source`, `offset`, `assets`, `geometry`. Here: 1 row, tile `15TVG`, 2024-07-29, about 14 % cloud.
-- `days`: a DataFrame with columns `date`, `scenes`, `cover_pct`, `cloud_cover`, `clear_pct`, the best day first. Here: 6 rows, first date 2024-07-29 with `clear_pct` about 86. `mosaic_order="clearest_day"` in `process_request` builds one image from that day.
+Expect a DataFrame with `hex`, `system_time_start` (the first day of each month), `B04`, `B08` and `ndvi`, one row per cell and month. Here: 8,686 rows, 4,343 cells for each of the 2 months. Join it to any other H3 table on `hex`.
 
-## Composite or index image, saved as GeoTIFF
+- `time`: a year (`"2024"`), a month, a day or a `"start/end"` range.
+- `composite`: `"day"`, `"weekly"`, `"biweekly"`, `"month"`, `"year"` or `"all"`. `reducer`: `"median"`, `"mean"`, `"min"`, `"max"`, `"first"` or `"last"`.
+- `h3_res`: default 13 for 10 m bands. Use 9 to 11 for areas larger than a few kilometres.
+
+## A composite image as an array
 
 ```python
-req = su.process_request(area, dates, ["B04", "B03", "B02"], resolution=10, mask="clear", reducer="median", output="geotiff")
-open("rgb.tif", "wb").write(su.get_data(req))
+@fused.udf
+def udf():
+    import numpy as np
+
+    chips = fused.catalog.imagery(
+        "sentinel-2-l2a",
+        (-93.25, 41.95, -93.15, 42.02),
+        time="2024-07",
+        bands=["B04", "B03", "B02"],
+        mask_clouds=True,
+        composite="all",
+        reducer="median",
+        output="chip",
+    )
+    row = chips.iloc[0]
+    rgb = np.stack([np.frombuffer(row[b], "<f4").reshape(row.h, row.w) for b in ["B04", "B03", "B02"]])
+    return rgb, [-93.25, 41.95, -93.15, 42.02]
 ```
 
-Expect a file that starts with `II*` (TIFF), 3 float32 bands in reflectance, in the UTM zone of the area. Here: EPSG:32615, 832 x 780 pixels.
+Expect one chip row with `crs`, `geotransform` (GDAL order), `corners` (longitude and latitude of the four corners), `h`, `w` and one column per band as little-endian float32 bytes, NaN where no clear pixel was seen. Here: `crs` is `"EPSG:32615"` and `rgb.shape == (3, 780, 832)`. Without `composite`, there is one row per scene and the bands are int16 with -9999 for no data.
 
-- For an index, pass `index="NDVI"` and no bands. Others: NDWI, MNDWI, NDMI, NBR, NDSI, NDRE, EVI, SAVI, BSI. NDVI values are between -1 and 1.
-- Without `output`, `get_data` returns an xarray Dataset: the bands, `dataMask` and the index as variables over `y` and `x`, with `crs` and `resolution` in `attrs`.
-- Earth Engine style, read only at `get_data`: `su.collection().filter_bounds(area).filter_date(*dates).median().index("NDVI").get_data()` gives the same kind of Dataset.
-
-## Time series over an area
+## Time series per field
 
 ```python
-stats = su.get_data(su.statistical_request(area, ("2024-01-01", "2024-12-31"), index="NDVI", aggregation_interval="P1M"))
+@fused.udf
+def udf():
+    import geopandas as gpd
+    import shapely
+
+    fields = gpd.GeoDataFrame(
+        {"field": ["north", "south"]},
+        geometry=[
+            shapely.box(-93.22, 41.99, -93.21, 42.00),
+            shapely.box(-93.20, 41.97, -93.19, 41.98),
+        ],
+        crs=4326,
+    )
+    return fused.catalog.imagery(
+        "sentinel-2-l2a",
+        fields,
+        time="2024-04/2024-07",
+        bands=["B04", "B08"],
+        output="stats",
+        stats=["mean"],
+    )
 ```
 
-Expect a DataFrame with one row per interval and columns `interval_from`, `interval_to`, `output`, `mean`, `min`, `max`, `std`, `sample_count`, `no_data_count`. Here: 12 rows, `mean` about 0.2 in January and about 0.86 in July. Intervals: `P1D`, `P10D`, `P1M`, `P1Y`.
-
-## Terrain
-
-```python
-dem = su.get_data(su.process_request(area, None, collection=su.DEM, resolution=30))
-```
-
-Pass `None` as the date. Expect a Dataset with variable `DEM` in metres and `dataMask`. Here: 261 x 278 pixels, 285 to 350 m.
+Expect a GeoDataFrame with one row per field: its own columns and geometry, then lists in date order: `system_time_start`, `n_px` and `B04_mean`, `B08_mean` (null on a date with no clear pixel). Here: 2 rows, 9,213 pixels per field. Pass several polygons as a GeoDataFrame or a list of shapely geometries; a list of `(west, south, east, north)` tuples is refused. At most 4,096 polygons per call.
 
 ## Errors
 
-- No scene for the area and dates raises `NoDataError` (a `ValueError`): "no Sentinel-2 scene for area ... and date ...", for example over open ocean at `[-140.0, 0.0, -139.99, 0.01]`. Widen the dates or raise `cloud_cover`.
-- A bad value raises `ValueError`, and the message lists the allowed values.
+- A `composite` or `reducer` that does not exist raises `ValueError`, and the message lists the allowed values.
+- A misspelled collection or band name does not raise: the result comes back empty. Check names with `fused.catalog.list()` when a read returns no rows.
+- No scene in the area and dates also returns an empty DataFrame.
 
 ## More
 
-- **H3 hexagons**: NDVI per H3 cell, from one composite or one per month → https://docs.fused.io/skills/sentinel2/h3.md
-- **Scale**: many requests in parallel, a large area, your own UDF over many dates → https://docs.fused.io/skills/sentinel2/scale.md
-- **Examples** (public canvases): indices, composites, hexagon time series and a JSON API https://docs.fused.io/examples/sentinel-2-explorer; a cloud-free composite for any map view https://docs.fused.io/examples/sentinel-2-composite; one composite per month https://docs.fused.io/examples/monthly-median-composite; NDVI time series for farm fields https://docs.fused.io/examples/temporal-pixel-analysis.md
+- **Examples** (public canvases, overview at https://docs.fused.io/examples/sentinel-2.md): composites, monthly images, time series and H3 cells for any area https://www.fused.io/canvas/fc_fused/Sentinel2_Explorer; NDVI time series grouped per farm field https://www.fused.io/canvas/fc_fused/temporal_pixel_analysis; land-cover clustering, burn severity, water change, a timelapse and field phenology https://www.fused.io/canvas/fc_fused/Sentinel2_Algorithms
+
+Contains modified Copernicus Sentinel data.

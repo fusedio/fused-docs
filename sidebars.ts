@@ -194,10 +194,7 @@ const sidebars: SidebarsConfig = {
       label: "Sentinel-2 Data",
       collapsible: false,
       items: [
-        "examples/sentinel-2-composite",
-        "examples/sentinel-2-explorer",
-        "examples/monthly-median-composite",
-        "examples/temporal-pixel-analysis",
+        "examples/sentinel-2",
       ],
     },
 
