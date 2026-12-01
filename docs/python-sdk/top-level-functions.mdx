@@ -175,7 +175,8 @@ accordingly.
 
 - **url_or_udf** (`Union[str, Path]`) – A string representing the location of the UDF, or the raw code of the UDF.
   The location can be a GitHub URL starting with "https://github.com",
-  a Fused platform-specific identifier in the format "email/udf_name",
+  a Fused platform-specific identifier in the format "email/udf_name"
+  or "team/udf_name" (a UDF in your team's canvases),
   or a local file path pointing to a Python file.
 - **cache_key** (`Any`) – An optional key used for caching the loaded UDF. If provided, the function
   will attempt to load the UDF from cache using this key before attempting to
@@ -208,6 +209,12 @@ Load a UDF using a Fused platform-specific identifier:
 
 ```py
 udf = fused.load("username@fused.io/REM_with_HyRiver")
+```
+
+Load a UDF from your team's canvas:
+
+```py
+udf = fused.load("team/my_udf", collection_name="My_Canvas")
 ```
 
 ---
@@ -907,6 +914,7 @@ to avoid blocking the event loop during UDF metadata fetching.
 **Parameters:**
 
 - **url_or_udf** (`Union[str, Path]`) – A string representing the location of the UDF, or the raw code of the UDF.
+  Fused identifiers take the form "email/udf_name" or "team/udf_name".
 - **cache_key** (`Any`) – An optional key used for caching the loaded UDF.
 - **import_globals** (`bool`) – Expose the globals defined in the UDF's context as attributes on the UDF object.
 - **collection_name** (`str | None`) – Collection name to load the UDF from. If not provided, will attempt to
@@ -922,6 +930,12 @@ Load a UDF asynchronously:
 
 ```py
 udf = await fused.load_async("username@fused.io/my_udf_name")
+```
+
+Load a UDF from your team's canvas:
+
+```py
+udf = await fused.load_async("team/my_udf", collection_name="My_Canvas")
 ```
 
 Use in parameter validation:
@@ -1145,14 +1159,20 @@ image's own grid; pixels are not reprojected.
   list of dicts or a list of URLs. A row that gives only an `href`
   (an `https` link that is public or already signed), with optional
   `id`, `datetime` and `band`, has its layout read from the file's
-  header: the file must be a tiled, single-band GeoTIFF in a UTM
-  zone. Without an `id`, the `href` without its query string is the
-  id. A row that already carries the layout skips that read, and
-  both kinds can be mixed. The layout is `epsg`, `w`, `h`, `tw`,
-  `th`, `nbx`, `nby`, `comp`, `pred`, `dtype`, `nodata`, `x0`, `y0`,
-  `dx`, `dy`, and the tile `offsets` and `lengths`. A NaN `nodata`
-  is sent as null. A call is refused, before any tile is read,
-  if the window's pixels would not fit the service's memory.
+  header: the file must be a tiled GeoTIFF in a coordinate system
+  the reader projects (a UTM zone, longitude and latitude, or one
+  of the imagery catalog's). When the file stores several bands per
+  pixel, `band` picks one as `"<name>_b<k>"`, from 1, such as
+  `"image_b2"`; for any other file it is only a label. Without an
+  `id`, the `href` without its query string is the id. A row that
+  already carries the layout skips that read (it is read as a file
+  of one band), and both kinds can be mixed.
+  The layout is `epsg`, `w`, `h`, `tw`, `th`, `nbx`, `nby`, `comp`,
+  `pred`, `dtype`, `nodata`, `x0`, `y0`, `dx`, `dy`, and the tile
+  `offsets` and `lengths`, with `crs` as returned below, used only
+  when `epsg` is 32767. A NaN `nodata` is sent as null. A call is
+  refused, before any tile is read, if the window's pixels would
+  not fit the service's memory.
 - **bounds** (`Iterable[float]`) – `(minx, miny, maxx, maxy)`.
 - **bounds_crs** (`str`) – `"EPSG:4326"` for longitude and latitude, or `"native"`
   when `bounds` are in each image's own coordinates.
@@ -1160,6 +1180,7 @@ image's own grid; pixels are not reprojected.
 **Returns:**
 
 - `DataFrame` – A DataFrame with a row per image: `id`, `band`, `datetime`, `epsg`,
+  `crs` (`"EPSG:<code>"`, or the PROJ string of a user-defined system),
   the window `c0`, `r0`, `h`, `w`, the window origin `x0`, `y0`, the
   pixel size `dx`, `dy`, `dtype` and `data`, a numpy array shaped
   `(h, w)`. Empty when no row is read.
