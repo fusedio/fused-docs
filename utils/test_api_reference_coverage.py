@@ -15,6 +15,7 @@
 #   uv run --reinstall-package fused utils/generate_reference_docs.py  # fix
 #   uv run utils/test_api_reference_coverage.py           # green: confirm all pass
 
+import importlib
 import sys
 from pathlib import Path
 
@@ -126,9 +127,8 @@ H3_FUNCTIONS = sorted([
 ])
 
 MODULE_FUNCTIONS = {
-    "bbox": ("_bbox", ["delete_index", "index", "index_status", "query", "row_groups", "set_visibility"]),
-    "catalog": ("_catalog", ["imagery", "list"]),
-    "table": ("_table", ["delete_index", "index", "index_status", "query"]),
+    page: names or importlib.import_module(f"fused._{page}").__all__
+    for page, names in [("bbox", None), ("catalog", ["imagery", "list"]), ("table", None)]
 }
 
 # Per connection class: all public documented methods, discovered dynamically.
@@ -284,10 +284,10 @@ for name in H3_FUNCTIONS:
     if check_in_package(mod_h3, name, "fused.h3"):
         check_in_mdx(h3_mdx, name, f"fused.h3.{name}", level=2)
 
-for page, (module, names) in MODULE_FUNCTIONS.items():
+for page, names in MODULE_FUNCTIONS.items():
     page_mdx = ROOT / "docs" / "python-sdk" / "api-reference" / f"{page}.mdx"
     for name in names:
-        if check_in_package(mod[module], name, f"fused.{page}"):
+        if check_in_package(mod[f"_{page}"], name, f"fused.{page}"):
             check_in_mdx(page_mdx, name, f"fused.{page}.{name}", level=2)
 
 # ── Fused*Connection class methods ────────────────────────────────────────────

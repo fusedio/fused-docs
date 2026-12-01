@@ -11,6 +11,7 @@
 #
 # Use as `uv run --reinstall-package fused utils/generate_reference_docs.py` in the root of this repo
 
+import importlib
 import re
 from pathlib import Path
 
@@ -35,7 +36,7 @@ def fix_code_tags(text: str) -> str:
         inner = inner.replace('\\[', '[').replace('\\]', ']')
         return f'`{inner}`'
 
-    return re.sub(r'<code>(.*?)</code>', _clean, text, flags=re.DOTALL)
+    return re.sub(r'<code>([^`\n]*?)</code>', _clean, text)
 
 
 def escape_mdx_braces(text: str) -> str:
@@ -649,11 +650,9 @@ config_h3["show_root_full_path"] = False
 # `fused/_h3/__init__.py`, and `index` is also a submodule name, so static
 # analysis resolves them to the alias line or the submodule. Render the
 # function defined in `catalog` instead.
-h3_catalog_names = {"delete_index", "index", "index_status", "indexed_files", "query", "query_grouped", "set_visibility"}
-
 for obj in api_listing:
     target = mod_api
-    if obj in h3_catalog_names and "catalog" in mod_api.members:
+    if "catalog" in mod_api.members and obj in mod_api["catalog"].members:
         target = mod_api["catalog"]
     if obj == "inspect" and "_inspect" in mod_api.members:
         target = mod_api["_inspect"]
@@ -700,28 +699,18 @@ with open(ROOT / "docs" / "python-sdk" / "api-reference" / "h3.mdx", "w", encodi
     f.write(escape_mdx_braces(fix_code_tags(result)))
 
 
-config_module = dict(default_config)
-config_module["show_root_full_path"] = False
-
-for page, module, names, position in [
-    ("bbox", "_bbox", ["delete_index", "index", "index_status", "query", "row_groups", "set_visibility"], 5),
-    ("catalog", "_catalog", ["imagery", "list"], 6),
-    ("table", "_table", ["delete_index", "index", "index_status", "query"], 7),
-]:
+for page, names in [("bbox", None), ("catalog", ["imagery", "list"]), ("table", None)]:
+    target = mod[f"_{page}"]
     result = f"""\
 ---
 sidebar_label: fused.{page}
 title: fused.{page}
 toc_max_heading_level: 5
-sidebar_position: {position}
 ---
 
 """
-    for obj in names:
-        if obj not in mod[module].members:
-            print(f"Warning: {obj} not found in fused.{page} module, skipping")
-            continue
-        result += render_object_docs(mod[module][obj], config_module) + "\n---\n\n"
+    for obj in names or importlib.import_module(f"fused._{page}").__all__:
+        result += render_object_docs(target[obj], config_h3) + "\n---\n\n"
     with open(ROOT / "docs" / "python-sdk" / "api-reference" / f"{page}.mdx", "w", encoding="utf-8") as f:
         f.write(escape_mdx_braces(fix_code_tags(result)))
 
