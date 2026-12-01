@@ -11,7 +11,7 @@ Guide: https://docs.fused.io/guide/working-with-udfs/udf-best-practices/working-
 
 ## The collection
 
-`fused.catalog.list()` returns one row per imagery collection with `name`, `bands`, `time_min` and `time_max`. For `sentinel-2-l2a`: bands `B01` to `B12`, `B8A`, `SCL`, `AOT`, `WVP` and `visual`, from 2015-07-11 to 2025-12-31. For 2026 dates use `hls2-s30` (Sentinel-2 harmonized with Landsat, 30 m, bands named `blue`, `green`, `red`, `nir`, `swir1`, `swir2`).
+`fused.catalog.list()` returns one row per imagery collection with `name`, `bands`, `time_min` and `time_max`. For `sentinel-2-l2a`: bands `B01` to `B09`, `B11`, `B12`, `B8A`, `SCL`, `AOT`, `WVP` and `visual_b1` to `visual_b3` (the three bands of the true-colour image), from 2015-07-11 to 2025-12-31. For 2026 dates use `hls2-s30` (Sentinel-2 harmonized with Landsat, 30 m, bands named `blue`, `green`, `red`, `nir`, `swir1`, `swir2`).
 
 ## Monthly NDVI on H3 cells
 
@@ -60,7 +60,7 @@ def udf():
     return rgb, [-93.25, 41.95, -93.15, 42.02]
 ```
 
-Expect one chip row with `epsg`, `crs`, `geotransform` (GDAL order), `h`, `w` and one column per band as little-endian float32 bytes, NaN where no clear pixel was seen. Here: EPSG:32615 and `rgb.shape == (3, 780, 832)`. Without `composite`, there is one row per scene and the bands are int16 with -9999 for no data.
+Expect one chip row with `crs`, `geotransform` (GDAL order), `corners` (longitude and latitude of the four corners), `h`, `w` and one column per band as little-endian float32 bytes, NaN where no clear pixel was seen. Here: `crs` is `"EPSG:32615"` and `rgb.shape == (3, 780, 832)`. Without `composite`, there is one row per scene and the bands are int16 with -9999 for no data.
 
 ## Time series per field
 
@@ -88,7 +88,7 @@ def udf():
     )
 ```
 
-Expect a GeoDataFrame with one row per field: its own columns and geometry, then lists in date order: `system_time_start`, `n_px` and `B04_mean`, `B08_mean` (null on a date with no clear pixel). Here: 2 rows, 9,213 pixels per field. Pass the polygons as a geometry or GeoDataFrame, not as a `(west, south, east, north)` tuple. At most 4,096 polygons per call.
+Expect a GeoDataFrame with one row per field: its own columns and geometry, then lists in date order: `system_time_start`, `n_px` and `B04_mean`, `B08_mean` (null on a date with no clear pixel). Here: 2 rows, 9,213 pixels per field. Pass several polygons as a GeoDataFrame or a list of shapely geometries; a list of `(west, south, east, north)` tuples is refused. At most 4,096 polygons per call.
 
 ## Errors
 
@@ -98,6 +98,6 @@ Expect a GeoDataFrame with one row per field: its own columns and geometry, then
 
 ## More
 
-- **Examples** (public canvases): an explorer for composites, monthly images and time series, NDVI time series grouped per farm field, and classic algorithms (land-cover clustering, burn severity, water change, timelapse, field phenology) → https://docs.fused.io/examples/sentinel-2.md
+- **Examples** (public canvases, overview at https://docs.fused.io/examples/sentinel-2.md): composites, monthly images, time series and H3 cells for any area https://www.fused.io/canvas/fc_fused/Sentinel2_Explorer; NDVI time series grouped per farm field https://www.fused.io/canvas/fc_fused/temporal_pixel_analysis; land-cover clustering, burn severity, water change, a timelapse and field phenology https://www.fused.io/canvas/fc_fused/Sentinel2_Algorithms
 
 Contains modified Copernicus Sentinel data.
