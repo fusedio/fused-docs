@@ -72,10 +72,12 @@ cell (or per pixel) and band instead of being returned one by one.
   within such a file, by number.
 - **mask_clouds** (`bool | None`) – Mask pixels the scene's cloud mask band marks as cloud or
   as no data: HLS `"fmask"` (cloud, adjacent to cloud, cloud shadow),
-  Sentinel-2 `"SCL"` (cloud shadow, medium or high probability cloud;
-  saturated or defective is no data), Landsat `"qa_pixel"` (dilated
-  cloud, cloud, cloud shadow) or ALOS PALSAR `"mask"` (layover,
-  shadowing). Cirrus, snow and water are not masked. With
+  Sentinel-2 `"SCL"` (cloud shadow, medium or high probability cloud,
+  thin cirrus; saturated or defective is no data), Landsat
+  `"qa_pixel"` (dilated cloud, cloud, cloud shadow) or ALOS PALSAR
+  `"mask"` (layover, shadowing). Snow and water are not masked, nor
+  is cirrus except Sentinel-2's. A mask coarser than the bands (the
+  20 m `"SCL"` under 10 m bands) masks them pixel by pixel. With
   `output="hex"`, those pixels take the band's no-data value and
   rows with no data in any band are dropped. With
   `output="chip"`, those pixels take each band's no-data value
@@ -128,17 +130,23 @@ cell (or per pixel) and band instead of being returned one by one.
 
 **Returns:**
 
-- `DataFrame | tuple[DataFrame, dict[str, int]]` – With `output="hex"`, a DataFrame with `hex` (the H3 cell id), one
-  column per band in the band's stored type (int16 for reflectance
-  bands), `system_time_start` (the scene's UTC timestamp, null for a
-  scene with no date, such as an elevation model) only when `time` is
-  given.
+- `DataFrame | tuple[DataFrame, dict[str, int]]` – Every band of a scene is on one pixel grid, that of its finest band:
+  a coarser band (Sentinel-2's 20 m bands next to its 10 m ones) is
+  sampled at the centre of each of its pixels. Sentinel-2 reflectance
+  is int16 with -9999 for no data, the same reflectance (times 10000)
+  in every scene whatever its processing baseline.
 
-With `output="chip"`, a DataFrame with one row per scene and tile grid
-the area touches: `id` (the scene), `system_time_start` (UTC
-timestamp), `tile`, `epsg` (the grid's coordinate system, 32767 when
-user-defined), `crs` (`"EPSG:<code>"`, or the PROJ string of a
-user-defined system, for `pyproj.CRS`), `geotransform` (six floats in
+With `output="hex"`, a DataFrame with `hex` (the H3 cell id), one
+column per band in the band's stored type (int16 for reflectance
+bands), `system_time_start` (the scene's UTC timestamp, null for a
+scene with no date, such as an elevation model) only when `time` is
+given.
+
+With `output="chip"`, a DataFrame with one row per scene the area
+touches: `id` (the scene), `system_time_start` (UTC
+timestamp), `tile`, `crs` (the grid's coordinate system:
+`"EPSG:<code>"`, or the PROJ string of a user-defined system, for
+`pyproj.CRS`), `geotransform` (six floats in
 GDAL order: x of the chip's top-left corner, pixel width, 0, y of the
 corner, 0, pixel height, in `crs`), `corners` (longitude and latitude
 of the chip's top-left, top-right, bottom-right and bottom-left
@@ -149,7 +157,7 @@ type: int16 for reflectance bands, with -9999 for no data. With
 `mask_clouds`, masked pixels take the band's no-data value (-9999 for
 the reflectance bands; the band's own no-data value, or the type's
 largest value, for an unsigned band). Every scene of one tile has the
-same window.
+same window, on the grid of its finest band.
 
 With `composite`, the bands are float32 with NaN where a period has no
 observation, and `system_time_start` is the UTC timestamp of the
@@ -158,7 +166,7 @@ weeks, the first of the month or 1 January; it is null for `"all"`.
 With `output="hex"` the frame has `hex`, `system_time_start` and one
 column per band, a row for each cell and period with an observation.
 With `output="chip"` it has one row per period and grid with
-`system_time_start`, `epsg`, `crs`, `geotransform`, `corners`, `h`, `w`
+`system_time_start`, `crs`, `geotransform`, `corners`, `h`, `w`
 and one column per band of little-endian float32 bytes, on a grid that
 holds every chip of the period.
 
