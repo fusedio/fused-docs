@@ -62,33 +62,43 @@ cell (or per pixel) and band instead of being returned one by one.
   `end`, and either end of a pair may be `None` to leave it open.
   Default: every date.
 - **bands** (`str | Sequence[str] | None`) – Bands to return, in this order; a single name is one band.
-  Default: every band except the
-  cloud mask, sorted by name.
-- **mask_clouds** (`bool | None`) – Mask pixels the scene's Fmask band marks as cloud (bit 1),
-  adjacent to cloud (bit 2) or cloud shadow (bit 3), or as no data. With
-  `output="hex"`, those pixels take the band's no-data value, rows
-  with no data in any band are dropped, and a `cloud_pct` column
-  gives the percentage of cloud among the pixels with data inside
-  the area. With
+  The result has exactly these band columns on every call, whether
+  or not a scene is found. A file that stores several bands per
+  pixel names each as `"<asset>_b<k>"`, from 1, such as
+  `"image_b1"` to `"image_b4"`. A name the files read cannot give
+  (the asset name alone of such a file, a number past its bands,
+  or a number on a file of one band) is refused with the names to
+  use. `fused.catalog.list()` gives the names where it knows them.
+  Default: every band of the scenes found, sorted by name and,
+  within such a file, by number.
+- **mask_clouds** (`bool | None`) – Mask pixels the scene's cloud mask band marks as cloud or
+  as no data: HLS `"fmask"` (cloud, adjacent to cloud, cloud shadow),
+  Sentinel-2 `"SCL"` (cloud shadow, medium or high probability cloud;
+  saturated or defective is no data), Landsat `"qa_pixel"` (dilated
+  cloud, cloud, cloud shadow) or ALOS PALSAR `"mask"` (layover,
+  shadowing). Cirrus, snow and water are not masked. With
+  `output="hex"`, those pixels take the band's no-data value and
+  rows with no data in any band are dropped. With
   `output="chip"`, those pixels take each band's no-data value
   (-9999 for reflectance bands; for an unsigned band, its own
   no-data value or the type's largest value) and scenes with no
-  clear pixel are left out; a `"fmask"` band
-  you ask for is returned as stored. When off (the default except
-  with `output="stats"`), nothing is masked and no scene is left out. A
-  collection with no cloud mask band is never masked, and has no
-  `cloud_pct` column.
+  clear pixel are left out. When off (the default except
+  with `output="stats"`), nothing is masked and no scene is left out.
+  `mask_clouds=True` on a collection with no cloud mask band is an
+  error; `output="stats"` reads such a collection unmasked.
 - **h3_res** (`int | None`) – H3 resolution of the cells, 0 to 15. Default: the coarsest
   resolution whose cells are no larger than a pixel of the finest tile grid
   read, so 12 for 30 m pixels, 13 for 10 m and 5 for 0.25 degrees.
   Only for `output="hex"`.
 - **sql** (`str | None`) – A DuckDB SQL query to run over the result, available as the table
-  `df`.
-- **max_cloud_pct** (`int`) – Skip a scene whose percentage of cloud, adjacent or
-  shadow pixels among its pixels with data inside the area (each
-  polygon on its own) is above this value, 0 to 100, before any
-  composite. Default: 100, keep every scene. A value below 100 needs
-  cloud masking and raises a `ValueError` without it.
+  `df`. With several polygons, its rows are grouped per polygon only
+  when it keeps `system_index`.
+- **max_cloud_pct** (`int`) – Skip a scene whose percentage of cloud pixels (as
+  `mask_clouds` marks them) among its pixels with data inside the
+  area (each polygon on its own) is above this value, 0 to 100,
+  before any composite. Default: 100, keep every scene. A value below
+  100 needs cloud masking and raises a `ValueError` without it, and
+  is an error on a collection with no cloud mask band.
 - **composite** (`str | None`) – Reduce the scenes of each period to one observation per
   cell (`output="hex"`) or pixel (`output="chip"`): `"day"`,
   `"month"` or `"year"` give one result per calendar period (UTC),
@@ -111,7 +121,7 @@ cell (or per pixel) and band instead of being returned one by one.
   A chip covers the geometry's bounding box, and its pixels outside
   the geometry are no data (-9999 for reflectance bands; for an
   unsigned band, its own no-data value or the type's largest value),
-  `"fmask"` band included. With `mask_clouds`, a scene is kept only
+  cloud mask band included. With `mask_clouds`, a scene is kept only
   if some pixel inside the geometry is clear.
 - **stats** (`str | Sequence[str] | None`) – For `output="stats"`, any of `"mean"`, `"std"` (population),
   `"min"` and `"max"`. Default: all four.
@@ -121,43 +131,46 @@ cell (or per pixel) and band instead of being returned one by one.
 
 - `DataFrame | tuple[DataFrame, dict[str, int]]` – With `output="hex"`, a DataFrame with `hex` (the H3 cell id), one
   column per band in the band's stored type (int16 for reflectance
-  bands), `date` (the scene's UTC timestamp, null for a scene with no
-  date, such as an elevation model) only when `time` is given, and
-  `cloud_pct` (0 to 100) when `mask_clouds` is on and the collection
-  has a cloud mask.
+  bands), `system_time_start` (the scene's UTC timestamp, null for a
+  scene with no date, such as an elevation model) only when `time` is
+  given.
 
 With `output="chip"`, a DataFrame with one row per scene and tile grid
-the area touches: `id` (the scene), `date` (UTC timestamp), `tile`,
-`epsg` (the grid's coordinate system), `geotransform` (six floats in
+the area touches: `id` (the scene), `system_time_start` (UTC
+timestamp), `tile`, `epsg` (the grid's coordinate system, 32767 when
+user-defined), `crs` (`"EPSG:`"`, or the PROJ string of a
+user-defined system, for `pyproj.CRS`), `geotransform` (six floats in
 GDAL order: x of the chip's top-left corner, pixel width, 0, y of the
-corner, 0, pixel height, in `epsg`), `h` and `w` (the chip's rows and
-columns), and one column per band with the chip's pixels as
-little-endian bytes of the band's stored type: int16 for reflectance
-bands, with -9999 for no data. With `mask_clouds`, masked pixels take
-the band's no-data value (-9999 for the reflectance bands; the
-band's own no-data value, or the type's largest value, for an
-unsigned band). Every scene of one tile has the same window.
+corner, 0, pixel height, in `crs`), `corners` (longitude and latitude
+of the chip's top-left, top-right, bottom-right and bottom-left
+corners, eight floats, NaN for a corner outside the projection's
+domain), `h` and `w` (the chip's rows and columns), and one column per
+band with the chip's pixels as little-endian bytes of the band's stored
+type: int16 for reflectance bands, with -9999 for no data. With
+`mask_clouds`, masked pixels take the band's no-data value (-9999 for
+the reflectance bands; the band's own no-data value, or the type's
+largest value, for an unsigned band). Every scene of one tile has the
+same window.
 
-With `composite`, the bands are float32 with NaN where a period has
-no observation, and `date` is the UTC timestamp of the period's start:
-midnight of the day, the Monday of the week or pair of weeks, the
-first of the month or 1 January; it is null for `"all"`.
-With
-`output="hex"` the frame has `hex`, `date` and one column per band, a
-row for each cell and period with an observation. With
-`output="chip"` it has one row per period and grid with `date`,
-`epsg`, `geotransform`, `h`, `w` and one column per band of
-little-endian float32 bytes, on a grid that holds every chip of the
-period.
+With `composite`, the bands are float32 with NaN where a period has no
+observation, and `system_time_start` is the UTC timestamp of the
+period's start: midnight of the day, the Monday of the week or pair of
+weeks, the first of the month or 1 January; it is null for `"all"`.
+With `output="hex"` the frame has `hex`, `system_time_start` and one
+column per band, a row for each cell and period with an observation.
+With `output="chip"` it has one row per period and grid with
+`system_time_start`, `epsg`, `crs`, `geotransform`, `corners`, `h`, `w`
+and one column per band of little-endian float32 bytes, on a grid that
+holds every chip of the period.
 
 With `output="stats"`, a GeoDataFrame with a row per polygon, in the
 order given: the polygon's own row (its columns or properties, and its
 geometry), then lists in date order, one value per UTC date it was
-seen (empty when none): `date` (the UTC timestamp of the period's
-start, or with `"none"` of the scene read), `n_px` (the polygon's
-pixels) and a float `<band>_<stat>` per band and statistic over the
-valid pixels (null when none is). An input column named like one of
-these gets `_input` added.
+seen (empty when none): `system_time_start` (the UTC timestamp of the
+period's start, or with `"none"` of the scene read), `n_px` (the
+polygon's pixels) and a float `<band>_<stat>` per band and statistic
+over the valid pixels (null when none is). An input column named like
+one of these gets `_input` added.
 
 With several polygons, `output="hex"` and `output="chip"` also give a
 GeoDataFrame with a row per polygon, in the order given: the
@@ -231,22 +244,30 @@ df = fused.catalog.imagery(
 list() -> pd.DataFrame
 ```
 
-List the imagery collections that `fused.catalog.imagery` can read.
+List the imagery collections of the catalog.
 
 **Returns:**
 
-- `DataFrame` – A DataFrame with one row per collection, sorted by `name`, and the
-  columns `name` (pass it as `collection`), `bands` (a list of band
-  names), `time_min` and `time_max` (the first and last scene dates as
-  `YYYY-MM-DD`, null for a collection whose scenes have no date, such
-  as an elevation model) and `has_cloud_mask`. All of them are taken
-  from the scenes the catalog holds.
+- <code>DataFrame` – A DataFrame with one row per collection, sorted by `name`, and the
+  columns `name` (pass it as `collection`), `title` (a display name),
+  `bands` (a list of band names; a file known to store several bands
+  per pixel lists each as `<asset>_b<k>`, from 1, and any other file is
+  listed by its asset name), `time_min` and `time_max` (the first
+  and last scene dates as `YYYY-MM-DD`, null for a collection whose
+  scenes have no date, such as an elevation model), `cadence` (how
+  often a place has a new scene: `sub-daily`, `daily`, `weekly`,
+  `monthly`, `yearly`, or `static` for a single date), `resolution_m`
+  (the pixel size in metres), `mask_band` (the band `mask_clouds` masks
+  by, such as `"fmask"` or `"SCL"`) and `unreadable_reason` (why
+  `fused.catalog.imagery` cannot read it, null when it can).
+  `title`, `cadence`, `resolution_m` and `mask_band` are null where they
+  are not known.
 
 **Examples:**
 
 ```py
 collections = fused.catalog.list()
-collections[["name", "time_min", "time_max"]]
+collections[["name", "cadence", "time_min", "time_max"]]
 ```
 
 ---
