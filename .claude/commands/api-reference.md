@@ -46,8 +46,8 @@ griffe2md can emit docstring template variables like `{source_dir}` as raw text.
 **`<code>` tag replacement**
 griffe2md templates emit `<code>str</code>` HTML for parameter types. The `fix_code_tags()` post-processor converts these to backtick inline code for readability. Both post-processors run at every file write.
 
-**Test script is a gate, not a wishlist**
-Allowlists in `test_api_reference_coverage.py` must match what the generator actually produces. Method in package but not in the allowlist → warning (stale allowlist). Method in allowlist but missing from MDX → failure.
+**Pages built from `__all__`**
+The `fused.h3`, `fused.h3.sources`, `fused.catalog`, `fused.bbox` and `fused.table` pages render every name in the module's `__all__` (`fused.catalog.list` is added on top, since it is left out of `__all__`). The coverage test checks each of them has a heading, and runs on every pull request.
 
 ---
 

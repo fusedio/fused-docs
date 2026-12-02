@@ -615,20 +615,9 @@ with open(ROOT / "docs" / "python-sdk" / "api-reference" / "udf.mdx", "w", encod
 
 ## `fused.h3` page
 
-api_listing = sorted([
-    "delete_index",
-    "get_run",
-    "index",
-    "index_status",
-    "indexed_files",
-    "inspect",
-    "list_runs",
-    "partition",
-    "query",
-    "query_grouped",
-    "run_ingest_raster_to_h3",
-    "set_visibility",
-])
+api_listing = sorted(
+    name for name in importlib.import_module("fused._h3").__all__ if name not in ("Run", "sources")
+)
 
 result = """\
 ---
@@ -685,7 +674,7 @@ else:
 
 # `fused.h3.sources.*`: data sources for `partition`, headed `sources.<name>`
 if "sources" in mod_api.members:
-    for obj in ["era5", "parquet", "udf"]:
+    for obj in sorted(importlib.import_module("fused._h3.sources").__all__):
         if obj not in mod_api["sources"].members:
             print(f"Warning: sources.{obj} not found in fused.h3 module, skipping")
             continue
@@ -699,7 +688,7 @@ with open(ROOT / "docs" / "python-sdk" / "api-reference" / "h3.mdx", "w", encodi
     f.write(escape_mdx_braces(fix_code_tags(result)))
 
 
-for page, names in [("bbox", None), ("catalog", ["imagery", "list"]), ("table", None)]:
+for page, extra in [("bbox", []), ("catalog", ["list"]), ("table", [])]:
     target = mod[f"_{page}"]
     result = f"""\
 ---
@@ -709,7 +698,7 @@ toc_max_heading_level: 5
 ---
 
 """
-    for obj in names or importlib.import_module(f"fused._{page}").__all__:
+    for obj in [*importlib.import_module(f"fused._{page}").__all__, *extra]:
         result += render_object_docs(target[obj], config_h3) + "\n---\n\n"
     with open(ROOT / "docs" / "python-sdk" / "api-reference" / f"{page}.mdx", "w", encoding="utf-8") as f:
         f.write(escape_mdx_braces(fix_code_tags(result)))
