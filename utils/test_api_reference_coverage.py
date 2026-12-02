@@ -110,25 +110,15 @@ FUSED_API_CLASS_METHODS = [
     "auth_token",
 ]
 
-H3_FUNCTIONS = sorted([
-    "Run",
-    "delete_index",
-    "get_run",
-    "index",
-    "index_status",
-    "indexed_files",
-    "inspect",
-    "list_runs",
-    "partition",
-    "query",
-    "query_grouped",
-    "run_ingest_raster_to_h3",
-    "set_visibility",
-])
+H3_FUNCTIONS = sorted(
+    name for name in importlib.import_module("fused._h3").__all__ if name != "sources"
+)
+
+H3_SOURCES = sorted(importlib.import_module("fused._h3.sources").__all__)
 
 MODULE_FUNCTIONS = {
-    page: names or importlib.import_module(f"fused._{page}").__all__
-    for page, names in [("bbox", None), ("catalog", ["imagery", "list"]), ("table", None)]
+    page: [*importlib.import_module(f"fused._{page}").__all__, *extra]
+    for page, extra in [("bbox", []), ("catalog", ["list"]), ("table", [])]
 }
 
 # Per connection class: all public documented methods, discovered dynamically.
@@ -283,6 +273,9 @@ mod_h3 = mod["h3"]
 for name in H3_FUNCTIONS:
     if check_in_package(mod_h3, name, "fused.h3"):
         check_in_mdx(h3_mdx, name, f"fused.h3.{name}", level=2)
+
+for name in H3_SOURCES:
+    check_in_mdx(h3_mdx, f"sources.{name}", f"fused.h3.sources.{name}", level=2)
 
 for page, names in MODULE_FUNCTIONS.items():
     page_mdx = ROOT / "docs" / "python-sdk" / "api-reference" / f"{page}.mdx"
