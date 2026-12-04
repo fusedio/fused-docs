@@ -37,7 +37,7 @@ Expect about 5,800 points over San Francisco, colored by price, with a `Price ($
 - Polygons use the same layer; add `"lineColor": "rgba(255, 255, 255, 0.3)"` and `"lineWidth": 1` to `style`.
 - A plain DataFrame with coordinates draws through `"latColumn": "latitude", "lngColumn": "longitude"`.
 - A category instead of a number: `"fillColor": {"type": "categorical", "attr": "room_type", "palette": "Bold"}`.
-- Layers draw in list order, so the first one is at the bottom.
+- The first layer in `layers` draws on top.
 
 ## More
 
