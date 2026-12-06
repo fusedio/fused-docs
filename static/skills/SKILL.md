@@ -31,9 +31,10 @@ GET https://udf.ai/fc_<TOKEN>/<udf_name>.json?param1=value1&param2=value2
 
 ## Pick a page
 
+- **Install Fused Render**: the desktop app where canvases, maps and charts open, on macOS, Windows or Linux → https://docs.fused.io/skills/FUSED_RENDER.md
 - **UDF calls in depth**: formats, response shapes, error codes, parameter types, chaining, tile URLs → https://docs.fused.io/skills/udf-http.md
 - **H3 hex datasets**: partition, index and query data with `fused.h3`, over HTTP or on a map → https://docs.fused.io/skills/H3.md
 - **Maps in a canvas**: add or edit a `fused-map` widget → https://docs.fused.io/skills/FUSED_MAP.md
 - **Charts, tables and inputs from a share URL**: a widget over UDF output, no canvas edit → https://docs.fused.io/skills/WIDGET.md
-- **Sentinel-2 imagery**: composites, indices, time series per field, H3 cells → https://docs.fused.io/skills/SENTINEL2.md
+- **Sentinel-2 imagery**: composites, indices, time series per field, H3 cells and maps → https://docs.fused.io/skills/SENTINEL2.md
 - **Canvas files** (`canvas.toml`, UDF files, widget JSON): the Workbench skills → https://github.com/fusedio/skills
