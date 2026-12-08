@@ -349,14 +349,14 @@ partition(
     hex_column: str | None = None,
     point_column: str | tuple[str, str] | None = None,
     h3_res: int = 7,
-    file_res: int = 1,
+    file_res: int | Literal["auto"] = 1,
     fill: str | None = None,
     partition_by: (
         str | list[str] | dict[str, Any] | list[dict[str, Any]] | None
     ) = None,
     sort_by: str | list[str] | None = None,
     redo: bool = False,
-    chunk_res_offset: int | None = None,
+    chunk_res_offset: int | Literal["auto"] | None = None,
     on_null_point: Literal["raise", "drop"] = "raise",
     read_engine: InstanceType = "small",
     engine: InstanceType | Literal["realtime"] = "small",
@@ -421,8 +421,15 @@ output raises and says so.
   One row in, one row out; nothing is polyfilled.
 - **h3_res** (`int`) – Resolution of each row's cell, the `hex` column queries
   select by.
-- **file_res** (`int`) – Resolution of the parent cell that groups rows into one
-  file (default 1; raise it for more, smaller files).
+- **file_res** (`int | Literal['auto']`) – Resolution of the parent cell that groups rows into one
+  file (default 1; raise it for more, smaller files). `"auto"`
+  sizes the files to the data instead: each file is the largest H3
+  cell, at any resolution up to `h3_res`, whose rows fit under
+  `options["max_file_rows"]`. Sparse areas share one coarse
+  file and dense areas get finer ones; a file is still named by its
+  cell. A single cell at `h3_res` with more rows than the cap stays
+  one file. Needs `chunk_res_offset` None or `"auto"` and no
+  `fill`.
 - **fill** (`str | None`) – `"nearest"` fills every cell at `h3_res` from the nearest
   point of a regular lat/lng raster (as `sources.era5` yields)
   instead of hexing each row. Needs `point_column=("lat", "lng")`.
@@ -452,7 +459,7 @@ output raises and says so.
   Do not run a single job (with or without columns, or with
   `redo=True`) into an output while per-job runs (a dict
   `partition_by`) are writing to it.
-- **chunk_res_offset** (`int | None`) – Align the row groups to H3 parent cells: every row
+- **chunk_res_offset** (`int | Literal['auto'] | None`) – Align the row groups to H3 parent cells: every row
   group holds whole cells of resolution `file_res + chunk_res_offset`
   (the chunk resolution, recorded in the manifest and in each file's
   footer as `fused:chunk_res`), and `row_group_size` is ignored.
@@ -461,7 +468,15 @@ output raises and says so.
   `file_res + chunk_res_offset <= h3_res`. It trades cost for
   reach: coarse chunks make a small query decode big row groups,
   fine chunks make many row groups (a bigger footer and more
-  requests). `None` (the default) writes row groups of
+  requests). `"auto"` sizes the row groups instead: each holds at
+  most `row_group_size` rows and ends on an H3 cell boundary. Each
+  file's rows are split by H3 children until every block fits, and
+  consecutive sibling blocks are packed back together while they
+  fit, so no row group splits a cell and neighbouring small cells
+  share one; only a single cell with more than `row_group_size`
+  rows is cut, into equal slices. The manifest records `"auto"` and the
+  footer `fused:chunk_res` is `auto` (no single chunk
+  resolution). `None` (the default) writes row groups of
   `row_group_size` rows and records no chunk resolution.
 - **on_null_point** (`Literal['raise', 'drop']`) – What to do with a row whose `point_column` is null
   (a null or NaN latitude or longitude, or a null geometry).
@@ -475,14 +490,17 @@ output raises and says so.
   with no time limit; larger batch types give it more memory.
   `"realtime"` runs on the realtime tier for a few minutes at
   most, for small `parquet` inputs only.
-- **options** (`dict[str, Any] | None`) – Tuning, as a dict. `row_group_size` (65536; not with
-  `chunk_res_offset`),
-  `compression` ("zstd"), `compression_level` (5),
+- **options** (`dict[str, Any] | None`) – Tuning, as a dict. `row_group_size` (65536; the most
+  rows per row group with `chunk_res_offset="auto"`, not allowed
+  with an integer `chunk_res_offset`),
+  `compression` ("zstd"), `compression_level` (3),
   `key_columns` (columns to dictionary-encode), `memory_budget`
   and `workers` (both sized from the instance by default; the
   writer threads are also cut so that each can hold the largest
   output file in memory, and an explicit `workers` is used as
-  given). An unknown key raises.
+  given), `max_file_rows` (8,000,000; the most rows per file with
+  `file_res="auto"`, not allowed with an integer `file_res`).
+  An unknown key raises.
 - **base_url** (`str | None`) – Fused API base URL; defaults to the configured one.
 
 **Returns:**
