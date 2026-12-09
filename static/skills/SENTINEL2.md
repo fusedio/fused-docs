@@ -98,7 +98,7 @@ def udf():
     )
 ```
 
-Expect a GeoDataFrame with one row per field: its own columns and geometry, then lists in date order: `system_time_start`, `n_px` and `B04_mean`, `B08_mean` (null on a date with no clear pixel). Here: 2 rows, 24 dates, 9,213 pixels per field. Pass several polygons as a GeoDataFrame or a list of shapely geometries; a list of `(west, south, east, north)` tuples is refused. Past 4,096 polygons or a few hundred thousand vertices, one call reads nearby polygons together in up to 100 requests, one at a time unless you raise `max_workers`.
+Expect a GeoDataFrame with one row per field: its own columns and geometry, then lists in date order: `system_time_start`, `n_px` and `B04_mean`, `B08_mean` (null on a date with no clear pixel). Here: 2 rows, 24 dates, 9,213 pixels per field. Pass several polygons as a GeoDataFrame or a list of shapely geometries; a list of `(west, south, east, north)` tuples is refused. Past 4,096 polygons or a few hundred thousand vertices, one call reads nearby polygons together in up to 100 requests, one at a time unless you raise `max_workers`. A long date range or widely spread fields are split the same way, with the same result: dates where a `composite` period starts (never for `"all"`), fields into groups of nearby ones.
 
 ## Turn the result into a file, shape or plot
 
