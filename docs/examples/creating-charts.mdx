@@ -17,45 +17,45 @@ A chart in a Fused canvas draws the output of a UDF. There are two ways to make 
 Copy [this file](https://docs.fused.io/skills/CHARTS.md) and pass it to your AI agent to chart your data. It asks about your data first. Or paste this prompt to get a demo canvas:
 
 ```text
-Make sure the Fused CLI is installed. Read https://docs.fused.io/skills/CHARTS.md and https://github.com/fusedio/skills. Then create a Workbench canvas named Iowa_Temperature_Charts that reads daily ERA5 temperature around Ames, Iowa for June and July 2024, draws the average daily temperature with a line-chart widget, and draws the daily low to high range with a UDF that returns a Chart.js page. Push it and give me its URL.
+Make sure the Fused CLI is installed. Read https://docs.fused.io/skills/CHARTS.md and https://github.com/fusedio/skills. Then create a Workbench canvas named NYC_311_Charts that counts NYC 311 calls per day in Lower Manhattan for June and July 2024, draws the daily total with a line-chart widget, and draws noise and other calls as stacked bars with a rolling average in a UDF that returns a Chart.js page. Push it and give me its URL.
 ```
 :::
 
-Both examples below run in the [Creating_Charts canvas](https://www.fused.io/canvas/fc_2v5D4mwPHr4AMvpmhTTVGt) and chart the same data UDF.
+Both examples below run in the [Creating_Charts_updated canvas](https://www.fused.io/canvas/fc_2v5D4mwPHr4AMvpmhTTVGt) and chart the same data UDF.
 
 ## The data
 
-`era5_daily` reads daily 2 m air temperature from Fused's public ERA5 dataset with [`fused.h3.query()`](/python-sdk/api-reference/h3#query). By default it returns farmland around Ames, Iowa, for June and July 2024: 21,960 rows, one per H3 cell (360 cells) and day (61 days).
+`nyc311_daily` reads NYC 311 service requests from Fused's public NYC 311 dataset with [`fused.h3.query()`](/python-sdk/api-reference/h3#query) and counts them per day and complaint type. By default it covers Lower Manhattan for June and July 2024: 99,240 calls, returned as 5,951 rows (61 days, 158 complaint types).
 
 ```python
 @fused.udf
 def udf(
-    min_lng: float = -93.9,
-    min_lat: float = 41.8,
-    max_lng: float = -93.4,
-    max_lat: float = 42.2,
-    date_min: str = "2024-06-01",
-    date_max: str = "2024-07-31",
+    min_lng: float = -74.02,
+    min_lat: float = 40.70,
+    max_lng: float = -73.93,
+    max_lat: float = 40.80,
+    month_min: str = "2024-06",
+    month_max: str = "2024-07",
 ):
-    """Daily ERA5 2 m temperature (°C) per H3 res-7 hex for a bbox and date range."""
     df = fused.h3.query(
-        "s3://us-west-2.opendata.source.coop/fused/era5-hex/era5_daily",
+        "s3://fused-asset/data/nyc311/",
         bbox=(min_lng, min_lat, max_lng, max_lat),
-        time_min=date_min, time_max=date_max,
-        columns=["hex", "date", "t2m_min", "t2m_max", "t2m_mean"],
+        partition_range={"month": (month_min, month_max)},
+        columns=["created_date", "complaint_type"],
     )
-    for col in ["t2m_min", "t2m_max", "t2m_mean"]:
-        df[col] = (df[col].astype("float64") - 273.15).round(2)  # Kelvin -> Celsius
-    df["hex"] = df["hex"].astype("int64")
-    return df.sort_values(["hex", "date"]).reset_index(drop=True)
+    df["date"] = df["created_date"].dt.date
+    daily = df.groupby(["date", "complaint_type"]).size().reset_index(name="calls")
+    return daily.sort_values(["date", "complaint_type"]).reset_index(drop=True)
 ```
+
+Counting in the UDF keeps the output small: the charts get 5,951 rows instead of 99,240 calls.
 
 ## Simple: a line chart widget
 
-The `line-chart` widget averages the 360 cells for each day and draws one line.
+The `line-chart` widget adds up the complaint types for each day and draws one line. Calls drop every weekend: about 1,690 a day on weekdays and 1,490 on weekends.
 
 <iframe
-  src="https://www.fused.io/share/fc_2v5D4mwPHr4AMvpmhTTVGt/daily_temperature"
+  src="https://www.fused.io/share/fc_2v5D4mwPHr4AMvpmhTTVGt/daily_calls"
   width="100%"
   height="450px"
   frameBorder="0"
@@ -67,25 +67,24 @@ The `line-chart` widget averages the 360 cells for each day and draws one line.
 {
   "type": "line-chart",
   "props": {
-    "title": "Average daily temperature (°C), Ames, Iowa",
-    "sql": "SELECT strftime(date, '%Y-%m-%d') AS label, ROUND(AVG(t2m_mean), 1) AS value FROM {{era5_daily}} GROUP BY 1 ORDER BY 1",
-    "beginAtZero": false,
+    "title": "311 calls per day, Lower Manhattan",
+    "sql": "SELECT strftime(date, '%Y-%m-%d') AS label, SUM(calls) AS value FROM {{nyc311_daily}} GROUP BY 1 ORDER BY 1",
     "showArea": false
   }
 }
 ```
 
-- `{{era5_daily}}` is the UDF's output. The SQL runs in DuckDB in the browser, so editing it does not run the UDF again.
-- The chart reads two columns: `label` for the x-axis and `value` for the y-axis. Add a `series` column to draw one line per value.
+- `{{nyc311_daily}}` is the UDF's output. The SQL runs in DuckDB in the browser, so editing it does not run the UDF again.
+- The chart reads two columns: `label` for the x-axis and `value` for the y-axis. Add a `series` column to draw one line for each of its values, for example `CASE WHEN complaint_type LIKE 'Noise%' THEN 'Noise' ELSE 'Other' END AS series`, with `GROUP BY 1, 3`.
 - `date` is a date, so `strftime` formats it as `2024-06-01`. Without it the axis shows full timestamps such as `2024-06-01T00:00:00.000Z`.
-- In the canvas, draw an edge from `era5_daily` to the widget.
+- In the canvas, draw an edge from `nyc311_daily` to the widget.
 
 ## Complex: a custom chart from a UDF
 
-`temperature_band` draws what the `line-chart` widget can't: the daily low to high range as a band, the mean as a line, and the days with an average high above a threshold as red points. Move the slider to change the threshold.
+`calls_chart` draws what the `line-chart` widget can't: noise and other calls as stacked bars, weekends shaded, and a rolling average as a line over the bars. It shows that noise calls peak on Saturdays while other calls drop. Move the slider to change how many days the average spans.
 
 <iframe
-  src="https://www.fused.io/share/fc_2v5D4mwPHr4AMvpmhTTVGt/temperature_dashboard"
+  src="https://www.fused.io/share/fc_2v5D4mwPHr4AMvpmhTTVGt/calls_dashboard"
   width="100%"
   height="650px"
   frameBorder="0"
@@ -95,9 +94,95 @@ The `line-chart` widget averages the 360 cells for each day and draws one line.
 
 How it works:
 
-1. `temperature_band` calls `fused.run("era5_daily")` and averages the cells for each day with pandas. With the default threshold of 30 °C, 18 of the 61 days are hot.
-2. It returns an HTML page that draws the chart with [Chart.js](https://www.chartjs.org/). A UDF that returns a string is shown as HTML.
-3. The `temperature_dashboard` widget puts a `slider` above an `iframe` widget. The slider sets the canvas parameter `heat_threshold`, and the iframe runs `temperature_band` with it.
+1. `calls_chart` calls `fused.run("nyc311_daily")`, splits the calls into noise and other with pandas and computes the rolling average over `avg_days` days.
+2. It returns an HTML page that draws the chart with [Chart.js](https://www.chartjs.org/). A UDF that returns a string is shown as HTML. The page is a plain string with a `__DATA__` placeholder that the UDF replaces with the data as JSON, so the CSS and JavaScript braces need no escaping.
+3. The `calls_dashboard` widget puts a `slider` above an `iframe` widget. The slider sets the canvas parameter `avg_days`, and the iframe runs `calls_chart` with it.
+
+<details>
+<summary>The <code>calls_chart</code> UDF</summary>
+
+```python
+@fused.udf
+def udf(avg_days: int = 7):
+    import json
+    import pandas as pd
+
+    df = fused.run("nyc311_daily")
+    df["kind"] = df["complaint_type"].str.startswith("Noise").map({True: "noise", False: "other"})
+    daily = df.pivot_table(index="date", columns="kind", values="calls", aggfunc="sum", fill_value=0)
+    daily["total"] = daily["noise"] + daily["other"]
+    daily["avg"] = daily["total"].rolling(avg_days, min_periods=1).mean().round(0)
+    dates = pd.to_datetime(daily.index)
+    data = {
+        "labels": dates.strftime("%a %b %d").tolist(),
+        "noise": daily["noise"].tolist(),
+        "other": daily["other"].tolist(),
+        "avg": daily["avg"].tolist(),
+        "weekend": (dates.dayofweek >= 5).tolist(),
+        "avgDays": avg_days,
+    }
+    return HTML.replace("__DATA__", json.dumps(data))
+
+
+HTML = """<!DOCTYPE html>
+<html><head><meta charset="UTF-8">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #121212; color: #ddd; font: 13px system-ui, sans-serif; }
+  #wrap { position: absolute; inset: 12px; }
+</style></head>
+<body><div id="wrap"><canvas id="c"></canvas></div>
+<script>
+const d = __DATA__;
+Chart.defaults.color = "#bbb";
+Chart.defaults.borderColor = "rgba(255,255,255,0.08)";
+
+// Shade the weekend columns behind the bars.
+const weekendShade = {
+  id: "weekendShade",
+  beforeDatasetsDraw(chart) {
+    const { ctx, chartArea: a, scales: { x } } = chart;
+    const w = x.width / d.labels.length;
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.07)";
+    d.weekend.forEach((isWeekend, i) => {
+      if (isWeekend) ctx.fillRect(x.getPixelForValue(i) - w / 2, a.top, w, a.bottom - a.top);
+    });
+    ctx.restore();
+  }
+};
+
+new Chart(document.getElementById("c"), {
+  data: {
+    labels: d.labels,
+    datasets: [
+      { type: "line", label: d.avgDays + "-day average", data: d.avg, borderColor: "#E8FF59",
+        borderWidth: 2, pointRadius: 0, tension: 0.3, order: 0 },
+      { type: "bar", label: "Noise", data: d.noise, backgroundColor: "#F28C38", stack: "calls", order: 1 },
+      { type: "bar", label: "Other", data: d.other, backgroundColor: "#4C7BD9", stack: "calls", order: 1 }
+    ]
+  },
+  options: {
+    maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: {
+      title: { display: true, text: "311 calls per day, Lower Manhattan (weekends shaded)", font: { size: 15 } },
+      legend: { position: "bottom" }
+    },
+    scales: {
+      x: { stacked: true, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 12 } },
+      y: { stacked: true, title: { display: true, text: "Calls" } }
+    }
+  },
+  plugins: [weekendShade]
+});
+</script></body></html>
+"""
+```
+
+</details>
+
+The `calls_dashboard` widget:
 
 ```json
 {
@@ -106,13 +191,13 @@ How it works:
   "children": [
     {
       "type": "slider",
-      "props": {"label": "Hot day threshold (°C)", "param": "heat_threshold", "min": 25, "max": 35, "step": 0.5, "defaultValue": 30}
+      "props": {"label": "Rolling average (days)", "param": "avg_days", "min": 1, "max": 14, "step": 1, "defaultValue": 7}
     },
     {
       "type": "iframe",
       "props": {
-        "src": "{{temperature_band?heat_threshold=$heat_threshold}}",
-        "title": "Daily temperature band",
+        "src": "{{calls_chart?avg_days=$avg_days}}",
+        "title": "311 calls per day",
         "style": "flex: 1; min-height: 460px; border: none"
       }
     }
@@ -120,7 +205,7 @@ How it works:
 }
 ```
 
-The UDF is also an HTTP endpoint, so any page can show the chart with the threshold set in the URL. For example, [see the chart with a 32 °C threshold](https://udf.ai/fc_2v5D4mwPHr4AMvpmhTTVGt/temperature_band.html?heat_threshold=32).
+The UDF is also an HTTP endpoint, so any page can show the chart with the window set in the URL. For example, [see the chart with a 3-day average](https://udf.ai/fc_2v5D4mwPHr4AMvpmhTTVGt/calls_chart.html?avg_days=3).
 
 [Open this example in Canvas →](https://www.fused.io/canvas/fc_2v5D4mwPHr4AMvpmhTTVGt)
 
@@ -145,3 +230,4 @@ To place charts and inputs side by side, see [Widgets](/guide/data-input-outputs
 
 - [Climate Dashboard](/examples/climate-dashboard#interactive-graph-with-ai): charting 1 TB of weather data
 - [Analytics is Changing (Again)](/blog/analytics-is-changing/): building charts with AI
+- [H3 large datasets](/guide/h3-analytics/h3-large-datasets): the full NYC 311 dataset (39.6 million calls) on a map
