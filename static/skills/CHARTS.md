@@ -22,12 +22,11 @@ With no task, or for the user's own data:
 2. Run the data UDF and read its columns and row count. Then pick the chart from the table below and propose it, with the SQL, and wait for their OK.
 3. Build it, push the canvas and give the user its URL.
 
-## Set up
+## Start with Fused Render
 
-```bash
-pip install -U fused
-fused workbench login          # opens the browser; check with `fused workbench whoami`
-```
+Fused Render opens canvases, where each UDF sits next to the chart that shows its result. It runs on macOS, Windows and Linux.
+
+Check whether it is installed, as https://docs.fused.io/skills/FUSED_RENDER.md describes before installing. If it is, go on to the next section. If not, install and start it with that skill, then come back here.
 
 ## Example: NYC 311 calls, Lower Manhattan
 
@@ -76,6 +75,8 @@ def udf(
 }
 ```
 
+Expect one line of 61 points, from 2024-06-01 to 2024-07-31, between about 1,100 and 1,910 calls a day.
+
 `canvas.toml` has one node per file and the edge `["nyc311_daily", "daily_calls"]`.
 
 ```bash
@@ -117,6 +118,8 @@ An input widget with `param` sets that canvas parameter. Every UDF with a parame
 ```json
 {"type": "slider", "props": {"label": "Rolling average (days)", "param": "avg_days", "min": 1, "max": 14, "step": 1, "defaultValue": 7}}
 ```
+
+Expect a slider from 1 to 14, set to 7. Moving it runs again every UDF with an `avg_days` parameter.
 
 Other inputs: `dropdown` (static `options` or SQL), `number-input`, `text-input`, `datetime-input`, `button`.
 
