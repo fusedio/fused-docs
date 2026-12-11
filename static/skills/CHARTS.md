@@ -5,14 +5,15 @@ description: Use when charting a UDF's output in a Fused canvas: a JSON-UI chart
 
 # Charts on Fused
 
-A chart in a canvas draws a UDF's output, in one of two ways:
+A chart in a canvas draws a UDF's output, in one of three ways:
 
 - **Chart widget**: a JSON-UI node that runs DuckDB SQL over `{{udf_name}}` in the browser. No chart code. Use it first.
 - **UDF that returns HTML**: for anything a widget can't draw (bands, mixed chart types, annotations, custom interaction). The UDF builds the page with Chart.js, Plotly or D3 and returns it as a `str`, which the canvas shows as HTML.
+- **HTML template node**: an `.html` node for a page you control fully, such as D3, or one that calls UDFs from JavaScript.
 
 Rules for every Fused task (accounts, errors, expected outputs): https://docs.fused.io/skills/SKILL.md
 
-References: https://docs.fused.io/widget-api/overview (every widget and prop), https://docs.fused.io/examples/creating-charts (both ways, live). Canvas files (`canvas.toml`, UDF and widget files, pushing) and widget JSON rules: https://github.com/fusedio/skills (`canvas-toml`, `json-ui-schemas`, `html-template-nodes`).
+References: https://docs.fused.io/widget-api/overview (every widget and prop), https://docs.fused.io/examples/creating-charts (all three ways, live). Canvas files (`canvas.toml`, UDF and widget files, pushing) and widget JSON rules: https://github.com/fusedio/skills (`canvas-toml`, `json-ui-schemas`, `html-template-nodes`).
 
 ## The user's own data: ask first
 
@@ -160,7 +161,7 @@ new Chart(document.getElementById("c"), {
 - Pin the library version in the CDN URL (`chart.js@4.4.0`). The page has no local files: inline everything else.
 - Keep the data small: aggregate first, as above (61 rows here).
 - Write non-ASCII text as HTML entities (`&deg;C`) or JavaScript escapes (`"\u00b0C"`).
-- The full version (noise and other calls stacked, weekends shaded, rolling average, slider): https://docs.fused.io/examples/creating-charts
+- More examples (a cross-filtered bubble chart from widgets, linked Plotly charts from a UDF, D3 from an HTML template): https://docs.fused.io/examples/creating-charts
 - A share link (`https://www.fused.io/share/fc_<token>/<node>`) works for widget nodes only: for a UDF it shows "This shared widget is unavailable". To share or embed the chart with its inputs, put it in a widget: an `iframe` widget with `"src": "{{calls_chart?avg_days=$avg_days}}"`, next to the slider in a `div`. Or link the UDF's own page, `https://udf.ai/fc_<token>/<udf_name>.html?avg_days=3`.
 - For a page that calls UDFs from JavaScript, keeps state between changes or filters with a map, write an HTML template node instead: the `html-template-nodes` skill at https://github.com/fusedio/skills.
 
