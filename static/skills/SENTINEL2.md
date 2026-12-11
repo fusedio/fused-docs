@@ -98,7 +98,7 @@ def udf():
     )
 ```
 
-Expect a GeoDataFrame with one row per field: its own columns and geometry, then lists in date order: `system_time_start`, `n_px` and `B04_mean`, `B08_mean` (null on a date with no clear pixel). Here: 2 rows, 24 dates, 9,213 pixels per field. Pass several polygons as a GeoDataFrame or a list of shapely geometries; a list of `(west, south, east, north)` tuples is refused. At most 4,096 polygons per call.
+Expect a GeoDataFrame with one row per field: its own columns and geometry, then lists in date order: `system_time_start`, `n_px` and `B04_mean`, `B08_mean` (reflectance from 0 to 1, NaN on a date with no clear pixel). Here: 2 rows, 24 dates, 9,213 pixels per field. Pass several polygons as a GeoDataFrame or a list of shapely geometries; a list of `(west, south, east, north)` tuples is refused. At most 4,096 polygons per call.
 
 ## Turn the result into a file, shape or plot
 
