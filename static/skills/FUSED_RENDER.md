@@ -129,12 +129,12 @@ If something is listening, tell the user what it is and ask them to stop it. Don
 
 Signing in happens in the app, so walk the user through these steps:
 
-1. Select **Settings** → *Preferences*.
-2. In **Integrations**, turn on **Enable Fused Workbench**, then **Fused hosted**.
-3. Select **Sign in**. Select the **Open the sign-in page** link that appears, and finish signing in at fused.io.
-4. Select **Home**, then **+ Canvas** under **Canvases** to open or create a canvas.
+1. Select **Settings** (the gear at the bottom left), then **Integrations**.
+2. Turn on **Enable Fused Workbench**, then select the **Fused prod** card.
+3. Under **Account**, select **Sign in** and finish signing in at fused.io. If no browser window opens, select **Open the sign-in page**.
+4. Select **+** next to the tabs at the top, then **Canvas**. On **Workbench Canvases**, select **+ New canvas**, then **Create**. The canvas opens in its own tab, with the chat on the right.
 
-They also need an account for each coding agent they use. Claude Code is the default agent; others are turned on in **Preferences > Coding agents**.
+They also need an account for each coding agent they use. Claude Code is the default agent; others are turned on in **Settings → Preferences → Coding agents**.
 
 ## Troubleshooting on WSL
 
