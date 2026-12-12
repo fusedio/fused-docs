@@ -7,12 +7,20 @@ slug: /guide/guide-overview
 ---
 
 import useBaseUrl from '@docusaurus/useBaseUrl';
+import ThemedImage from '@theme/ThemedImage';
 
 # What is Fused?
 
 Fused is the glue between your data and the tools that consume it: write Python functions that run serverlessly — on our cloud, with no servers for you to set up or manage — and expose them as secure HTTP endpoints. No containers, no infrastructure config, no waiting.
 
-<img src={useBaseUrl('/img/what-is-fused/overview-diagram.png')} alt="Fused Overview" style={{width: '75%', display: 'block', margin: '20px auto'}} />
+<ThemedImage
+  alt="How Fused works: your data (Parquet, satellite imagery, tables) goes into a Python UDF on Fused, which runs serverless and scales on demand, and is served as a live map, a Canvas, or an HTTP or MCP endpoint."
+  sources={{
+    light: useBaseUrl('/img/what-is-fused/overview-diagram-light.svg'),
+    dark: useBaseUrl('/img/what-is-fused/overview-diagram-dark.svg'),
+  }}
+  style={{width: '100%', maxWidth: '900px', display: 'block', margin: '24px auto'}}
+/>
 
 ---
 
@@ -35,19 +43,35 @@ def udf():
     return pd.read_parquet("s3://fused-sample/demo_data/airbnb_listings_sf.parquet")
 ```
 
-You can call thousands of jobs at the same time:
+:::note
+The UDFs on this page run on Fused servers, so you need a Fused account to run them. Paste them into [Workbench](/workbench/udf-builder/canvas), or save one to a file and run `fused workbench run "" udf.py`.
+:::
+
+You can call thousands of jobs at the same time. [`.map`](/python-sdk/api-reference/udf#map) runs one UDF over a list of inputs, here `process_one` over 100,000 numbers on up to 500 workers:
 
 ```python
 @fused.udf
 def udf():
-    basic_example = fused.load('process_data')  # Load existing UDF
-    results = basic_example.map(range(100_000), max_workers=500)  # Run in parallel
+    results = process_one.map(range(100_000), max_workers=500)  # Run in parallel
     return results.df()
+
+
+@fused.udf
+def process_one(i: int):
+    import pandas as pd
+    return pd.DataFrame({"i": [i], "squared": [i * i]})
 ```
 
 This spins up as many nodes as needed under the hood.
 
-<img src={useBaseUrl('/img/what-is-fused/fused-parallel.jpg')} alt="Fused parallel job execution" style={{width: '75%', display: 'block', margin: '20px auto'}} />
+<ThemedImage
+  alt="Parallel jobs with .map: one call, process_one.map over range(100_000) with max_workers=500, goes to Fused, which splits the inputs across 500 workers that each run 200 jobs, then gathers the results."
+  sources={{
+    light: useBaseUrl('/img/what-is-fused/fused-parallel-light.svg'),
+    dark: useBaseUrl('/img/what-is-fused/fused-parallel-dark.svg'),
+  }}
+  style={{width: '100%', maxWidth: '900px', display: 'block', margin: '24px auto'}}
+/>
 
 To put that in perspective: two thousand 90-second jobs complete in 120 wall-clock seconds, just 30 seconds of total orchestration overhead, at 0.015s per job, each on a dedicated 4-core machine with 10 GB of RAM. A regular EC2 instance takes ~2 minutes just to turn on. Fused does the whole job in that time.
 
@@ -55,25 +79,40 @@ To put that in perspective: two thousand 90-second jobs complete in 120 wall-clo
 
 ## Expose everything as an API
 
-Every project you build in Fused lives in a **Canvas**: a freeform board where every component is either a UDF running Python, a sticky note, or a widget to explore data.
+Every project you build in Fused lives in a [**Canvas**](/workbench/udf-builder/canvas): a freeform board where every component is either a UDF running Python, a sticky note, or a widget to explore data.
 
 <img src={useBaseUrl('/img/what-is-fused/canvas.jpg')} alt="Fused Canvas" style={{width: '75%', display: 'block', margin: '20px auto'}} />
 
 Each Canvas is shareable, and every component is directly accessible through an API call. Think of a Canvas as a directory of all your endpoints, and each UDF as an endpoint.
 
-Every Canvas can also be turned into a **Fused MCP Server**: a list of all the endpoints in your Canvas, corresponding to all your UDFs:
+Every UDF you create can instantly become a [parameterized endpoint](/guide/data-input-outputs/export-api/tokens-endpoints) callable from anywhere, once you've scoped the right permissions:
 
-<img src={useBaseUrl('/img/what-is-fused/mcp-server.jpg')} alt="Fused MCP Server" style={{width: '75%', display: 'block', margin: '20px auto'}} />
+<ThemedImage
+  alt="Anatomy of a Fused UDF endpoint, https://udf.ai/fc_AbCdEf123456/my_udf_name.parquet?name=Earth: the udf.ai domain, the canvas token from sharing, the UDF name, the extension that sets the output format, and query parameters passed to the UDF."
+  sources={{
+    light: useBaseUrl('/img/what-is-fused/api-endpoint-light.svg'),
+    dark: useBaseUrl('/img/what-is-fused/api-endpoint-dark.svg'),
+  }}
+  style={{width: '100%', maxWidth: '900px', display: 'block', margin: '24px auto'}}
+/>
 
-Every UDF you create can instantly become a parameterized endpoint callable from anywhere, once you've scoped the right permissions:
+Each shared Canvas also publishes an [OpenAPI spec](/rest-api/canvases) at `https://udf.ai/fc_YOUR_CANVAS_TOKEN.api.json`, listing every UDF as an endpoint:
 
-<img src={useBaseUrl('/img/what-is-fused/api-endpoint.png')} alt="Fused API endpoint" style={{width: '75%', display: 'block', margin: '20px auto'}} />
+<img src={useBaseUrl('/img/what-is-fused/openapi-spec.jpg')} alt="OpenAPI spec of a shared Canvas, listing one GET endpoint per UDF" style={{width: '75%', display: 'block', margin: '20px auto'}} />
+
+Every Canvas can also be turned into a **Fused MCP Server**, so AI agents can call each of your UDFs as a tool. Its URL is `https://udf.ai/fc_YOUR_CANVAS_TOKEN.mcp`, and one command adds it to Claude Code:
+
+```bash
+fused workbench claude add-mcp <canvas_name>
+```
+
+See [Connect canvases to AI](/guide/data-input-outputs/import-connection/ai-data-connection) for other MCP clients.
 
 ---
 
 ## Version control & team collaboration
 
-Since users are doing real work in Fused, version control matters. The Canvas can be collaborated on and connected directly to GitHub to store and version-control your code.
+Since users are doing real work in Fused, version control matters. The Canvas can be collaborated on and [connected directly to GitHub](/guide/advanced-setup/git-integration) to store and version-control your code.
 
 <img src={useBaseUrl('/img/what-is-fused/github-integration.jpg')} alt="GitHub integration" style={{width: '75%', display: 'block', margin: '20px auto'}} />
 
@@ -88,29 +127,73 @@ Every Fused project can be shared and turned into a Fused MCP server, with fine-
 - **Public**: Anyone can see and execute your UDFs. Optionally require a passcode.
 - **Private**: Only members of your Fused team can access your work. Issue temporary access tokens (e.g. valid for 1 hour) or use service accounts for secure machine-to-machine delivery.
 
-You control the scope of each UDF individually.
+You control the scope of each UDF individually. See [Securing shared tokens](/guide/data-input-outputs/export-api/securing-shared-tokens).
 
 ---
 
-## Example: RAG your docs
+## Example: Ship traffic on a map
 
-We built a bot that answers questions about Fused documentation directly in Slack, all built inside Fused itself.
+NOAA publishes every ship position report off US coasts, 7 to 10 million a day. This example, built entirely in Fused, turns more than 400 million of them into a map you can pan through and an API anyone can query.
 
-<img src={useBaseUrl('/img/what-is-fused/rag-slack.jpg')} alt="RAG Slack bot built in Fused" style={{width: '75%', display: 'block', margin: '20px auto'}} />
+<iframe
+  src="https://www.fused.io/share/fc_fused%2FAIS_End_to_End_Workflow/ais_day_map_2"
+  title="Map of AIS ship positions off the US coast, queried live from Fused"
+  width="100%"
+  height="550px"
+  frameBorder="0"
+  loading="lazy"
+  style={{borderRadius: '8px'}}
+></iframe>
 
-It works in three steps:
+It uses every piece above:
 
-- **Connect**: Crawl any docs site via its sitemap, parallelize fetching and cleaning all pages into a single `llms.txt` file saved to S3.
-- **Process**: Fetch the file, split into overlapping chunks, embed with an off-the-shelf LLM, write vector embeddings to a LanceDB table.
-- **Expose**: A `vector_search` UDF takes a natural language question, embeds it, runs a cosine similarity lookup, and returns the top 4 most relevant chunks, cached for 1 hour.
+- **Connect**: A UDF downloads NOAA's daily files, and `.map` runs one worker per day, so weeks of data ingest in parallel.
+- **Process**: Each position gets an [H3](/guide/h3-analytics/h3-overview) cell, and the data is partitioned by day and indexed with the [H3 Data Retrieval Service](/guide/h3-analytics/data-retrieval-service).
+- **Expose**: Any area and time window comes back in seconds, from a UDF, a map widget, or a plain HTTP request.
 
-The result: any AI agent (or Slack bot) can query your docs with a single request:
+This UDF returns one hour of traffic in New York Harbor, 6,214 position reports from 194 vessels:
 
+```python
+@fused.udf
+def udf():
+    return fused.h3.query(
+        "s3://fused-asset/data/ais/ais_multiday_ingest_v1/h3/",
+        bbox=(-74.10, 40.55, -73.90, 40.72),
+        time_min="2024-07-03T12:00:00",
+        time_max="2024-07-03T12:59:59",
+        columns=["MMSI", "BaseDateTime", "LAT", "LON", "SOG", "VesselName", "VesselType"],
+    )
 ```
-https://udf.ai/fc_YOUR_SHARED_TOKEN/vector_search.json?question=what is fused?
+
+The same data is one HTTP request to [`GET /h3/query`](/rest-api/h3) away, with no UDF and no credentials:
+
+```bash
+curl -G "https://www.fused.io/server/v1/h3/query" \
+  --data-urlencode "path=s3://fused-asset/data/ais/ais_multiday_ingest_v1/h3/" \
+  -d min_lng=-74.10 -d min_lat=40.55 -d max_lng=-73.90 -d max_lat=40.72 \
+  -d time_min=2024-07-03T12:00:00 -d time_max=2024-07-03T12:59:59 \
+  -d columns=MMSI -d columns=VesselName -d columns=BaseDateTime \
+  -d columns=LAT -d columns=LON -d columns=SOG \
+  -o harbor.parquet
 ```
 
-All on S3, simple Python, smart caching, and parallel processing, no additional setup. See the [full example in the docs](/examples/rag-overture-docs).
+Open the [AIS_End_to_End_Workflow canvas](https://www.fused.io/canvas/fc_fused/AIS_End_to_End_Workflow) to explore it, or read the [full walkthrough](/guide/h3-analytics/ais-end-to-end) to build it yourself.
+
+---
+
+## Build with AI
+
+Fused works with the AI tools you already use, whether you want one to build with Fused or to answer questions about it.
+
+- **Coding agents**: Install the Fused skills, and Claude Code, Codex or the Copilot CLI will know how to write UDFs, build canvases and run the [`fused` CLI](/cli/overview) without you explaining it. With the `fused` CLI installed, run:
+
+  ```bash
+  fused workbench claude plugin add   # or: codex, copilot
+  ```
+
+  See [Using AI](/guide/getting-started/using-ai) for VS Code and other setups.
+- **Chat assistants**: The **Copy page** button at the top of every docs page copies the page as Markdown, or opens it in Claude or ChatGPT. To give an assistant all of the docs, point it at [`llms.txt`](https://docs.fused.io/llms.txt), an index of every page, or [`llms-full.txt`](https://docs.fused.io/llms-full.txt), the full text.
+- **Your own UDFs**: [Turn any Canvas into an MCP server](/guide/data-input-outputs/import-connection/ai-data-connection) so agents can call your UDFs as tools.
 
 ---
 
