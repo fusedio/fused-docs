@@ -21,6 +21,8 @@ imagery(
     reducer: str | None = None,
     output: str = "hex",
     stats: str | Sequence[str] | None = None,
+    bins: int | dict[str, int] | None = None,
+    scale: bool = True,
     return_timings: bool = False
 ) -> pd.DataFrame | tuple[pd.DataFrame, dict[str, int]]
 ```
@@ -63,7 +65,9 @@ cell (or per pixel) and band instead of being returned one by one.
   `"start/end"` string or a `(start, end)` pair of those, dates or
   datetimes covers from the first day of `start` to the last day of
   `end`, and either end of a pair may be `None` to leave it open.
-  Default: every date.
+  A yearly collection (one map a year, dated 1 January) gives every
+  year the dates touch: `"2019-06-01/2021-06-01"` reads 2019, 2020
+  and 2021. Default: every date.
 - **bands** (`str | Sequence[str] | None`) – Bands to return, in this order; a single name is one band.
   The result has exactly these band columns on every call, whether
   or not a scene is found. A file that stores several bands per
@@ -120,7 +124,8 @@ cell (or per pixel) and band instead of being returned one by one.
   observation (all bands from the same scene), and `"median"`,
   `"mean"`, `"min"` and `"max"` combine each band on its own.
   Not with `"none"`; needs `composite` except for `output="stats"`.
-  Default: `"first"`, or `"median"` for `output="stats"`.
+  Default: `"first"`, or for `output="stats"` `"last"` when every
+  band read holds class codes and `"median"` otherwise.
 - **output** (`str`) – `"hex"` for H3 cells, `"chip"` for the pixels of `bounds` in
   each scene, or `"stats"` for statistics of each polygon per date.
   A chip covers the geometry's bounding box, and its pixels outside
@@ -129,7 +134,41 @@ cell (or per pixel) and band instead of being returned one by one.
   cloud mask band included. With `mask_clouds`, a scene is kept only
   if some pixel inside the geometry is clear.
 - **stats** (`str | Sequence[str] | None`) – For `output="stats"`, any of `"mean"`, `"std"` (population),
-  `"min"` and `"max"`. Default: all four.
+  `"min"`, `"max"`, `"mode"` (the most frequent value, the smallest
+  of those tied) and `"counts"` (the number of valid pixels of each
+  value). They count the values the composite gives: for bands of
+  class codes, such as land cover, a `"median"` or `"mean"` reducer
+  can average two codes into one the data does not have, so
+  composite those with `"first"`, `"last"`, `"min"` or `"max"`. For
+  value bands, such as reflectance, give `bins`. Default: `"mode"`
+  and `"counts"` when every band read holds class codes (a band the
+  catalog names classes for, such as land cover or crop type), else
+  `"mean"`, `"std"`, `"min"` and `"max"`.
+- **bins** (`int | dict[str, int] | None`) – For `"mode"` and `"counts"` of value bands such as
+  reflectance: at most this many bins of equal width, 2 to 10000,
+  the same for every polygon and date of the result. A number applies
+  to every band, class codes included; a dict gives them by band,
+  and a band left out is counted value by value. The width is the
+  smallest power of two, in stored units, that fits every value in
+  that many bins, with edges at multiples of it from zero, so there
+  can be fewer bins than asked; a value at or beyond ±2\*\*1023
+  (about ±9e307) is counted under inf or -inf, and NaN under NaN,
+  outside the bins. When there are no more distinct finite values
+  than bins, each value is counted on its own. `"counts"` is
+  keyed by each bin's lower edge and `"mode"` is the lower edge of
+  the fullest bin (the lowest of those tied), or inf, -inf or NaN
+  when that is where most values are. The width of each band
+  is in `df.attrs["bin_width"]`, in the units of the result, 0 when
+  each value is counted on its own; with `sql` it is the
+  `<band>_bin_width` column, in stored units, if the query keeps
+  it. For example `bins={"red": 20}`.
+- **scale** (`bool`) – For `output="stats"`, give the statistics in each band's
+  physical units: multiply by the scale the catalog records for the
+  band and add its offset (reflectance rather than reflectance times
+  10000, say). `"std"` takes the scale only, and the values of
+  `"counts"` are scaled like `"mode"`. A band with no scale is left
+  as stored. Not with `sql`, which runs on the stored values: the
+  result is then what the query returns. Default: `True`.
 - **return_timings** (`bool`) – Also return how long each step took.
 
 **Returns:**
@@ -180,8 +219,13 @@ geometry), then lists in date order, one value per UTC date it was
 seen (empty when none): `system_time_start` (the UTC timestamp of the
 period's start, or with `"none"` of the scene read), `n_px` (the
 polygon's pixels) and a float `<band>_<stat>` per band and statistic
-over the valid pixels (null when none is). An input column named like
-one of these gets `_input` added.
+over the valid pixels (null when none is), in physical units with
+`scale`; `<band>_counts` is instead a
+list of `(value, pixels)` pairs in value order, which `dict()` turns
+into a mapping. For a band of class codes, a whole `<band>_mode` or
+`<band>_counts` value is an `int` (a `"mean"` or `"median"` reducer can
+give a fraction, which stays a float). An input column named like one
+of these gets `_input` added.
 
 With several polygons, `output="hex"` and `output="chip"` also give a
 GeoDataFrame with a row per polygon, in the order given: the
@@ -264,8 +308,8 @@ Rebuild the catalog's index so newly added imagery can be found.
 
 Only platform administrators can run it. Starts a run on the server and
 returns as soon as it has started; follow it with `run.tail()` or
-`fused.catalog.index_status()`. Running it again is incremental: files
-unchanged since the last run are not read again.
+`fused.catalog.index_status()`. Running it again is incremental: only the
+folders with new, changed or removed files are read again.
 
 **Parameters:**
 
