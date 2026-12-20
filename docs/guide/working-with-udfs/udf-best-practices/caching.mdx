@@ -45,6 +45,26 @@ my_udf(cache_max_age=0)
 my_udf(cache=False)
 ```
 
+### UDFs that load other UDFs
+
+A UDF that loads another UDF from the same canvas refreshes on its own when that UDF changes:
+
+```python
+@fused.udf
+def child_udf():
+    parent = fused.load("parent_udf")
+    return parent()
+```
+
+Save a change to `parent_udf` and `child_udf` recomputes on its next run, then is cached again. This follows chains (`a` → `b` → `c`). You don't need `cache_max_age=0` on `child_udf`.
+
+Fused reads the UDF names in your code, not the lines drawn between nodes:
+
+- It follows `fused.load`, `fused.run` and `fused.submit` calls whose UDF name is a string, such as `fused.load("parent_udf")`.
+- A UDF that loads a name from a variable, such as `fused.load(name)`, refreshes whenever any UDF in its canvas is saved.
+- UDFs loaded from another canvas or a GitHub URL are not followed.
+- Expiry is not passed on: if `parent_udf` has `cache_max_age="1m"`, `child_udf` keeps its result after that minute. Give `child_udf` the same `cache_max_age` if it must stay as fresh.
+
 ## @fused.cache
 
 Use `@fused.cache` for expensive operations *inside* a UDF—loading slow file formats, heavy computations that repeat across runs.
@@ -96,28 +116,6 @@ The endpoint accepts **seconds as a number** (e.g. `cache_max_age=10`). Python a
 **Priority:** Call-time param > `@fused.udf()` > default (90 days)
 
 ## Common gotchas
-
-### Parent/child UDF changes
-
-When calling one UDF from another, the child won't automatically refresh when the parent changes:
-
-```python
-@fused.udf
-def child_udf():
-    parent = fused.load("parent_udf")
-    data = parent()  # Won't re-fetch if parent changes
-    return data
-```
-
-Fix: disable cache on the child so it always calls the parent:
-
-```python
-@fused.udf(cache_max_age=0)
-def child_udf():
-    parent = fused.load("parent_udf")
-    data = parent()  # Always gets latest from parent
-    return data
-```
 
 ### Invalidate cache
 
