@@ -744,7 +744,8 @@ def _cli_clean(text: str) -> str:
         return ""
     text = text.replace("\b", "")
     text = re.sub(r"``([^`]+)``", r"`\1`", text)
-    return " ".join(text.split())
+    parts = re.split(r"(`[^`]*`)", " ".join(text.split()))
+    return "".join(p if i % 2 else p.replace("<", "&lt;") for i, p in enumerate(parts))
 
 
 def _cli_short(cmd) -> str:
