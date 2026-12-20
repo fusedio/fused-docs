@@ -349,14 +349,14 @@ partition(
     hex_column: str | None = None,
     point_column: str | tuple[str, str] | None = None,
     h3_res: int = 7,
-    file_res: int | Literal["auto"] = 1,
+    file_res: int | Literal["auto"] | None = None,
     fill: str | None = None,
     partition_by: (
         str | list[str] | dict[str, Any] | list[dict[str, Any]] | None
     ) = None,
     sort_by: str | list[str] | None = None,
     redo: bool = False,
-    chunk_res_offset: int | Literal["auto"] | None = None,
+    chunk_res_offset: int | Literal["auto"] | None | _Unset = _UNSET,
     on_null_point: Literal["raise", "drop"] = "raise",
     read_engine: InstanceType = "small",
     engine: InstanceType | Literal["realtime"] = "small",
@@ -421,15 +421,20 @@ output raises and says so.
   One row in, one row out; nothing is polyfilled.
 - **h3_res** (`int`) – Resolution of each row's cell, the `hex` column queries
   select by.
-- **file_res** (`int | Literal['auto']`) – Resolution of the parent cell that groups rows into one
-  file (default 1; raise it for more, smaller files). `"auto"`
+- **file_res** (`int | Literal['auto'] | None`) – Resolution of the parent cell that groups rows into one
+  file (an integer; raise it for more, smaller files). `"auto"`
   sizes the files to the data instead: each file is the largest H3
   cell, at any resolution up to `h3_res`, whose rows fit under
   `options["max_file_rows"]`. Sparse areas share one coarse
   file and dense areas get finer ones; a file is still named by its
   cell. A single cell at `h3_res` with more rows than the cap stays
   one file. Needs `chunk_res_offset` None or `"auto"` and no
-  `fill`.
+  `fill`. Not passed (the default): a call that adds to an
+  existing output uses the output's `file_res`, so a rerun with
+  default arguments keeps its layout; a call that writes a new
+  output (or replaces one) uses `"auto"`, except that it uses 1
+  with `fill` or an integer `chunk_res_offset`, which `"auto"`
+  does not support.
 - **fill** (`str | None`) – `"nearest"` fills every cell at `h3_res` from the nearest
   point of a regular lat/lng raster (as `sources.era5` yields)
   instead of hexing each row. Needs `point_column=("lat", "lng")`.
@@ -459,7 +464,7 @@ output raises and says so.
   Do not run a single job (with or without columns, or with
   `redo=True`) into an output while per-job runs (a dict
   `partition_by`) are writing to it.
-- **chunk_res_offset** (`int | Literal['auto'] | None`) – Align the row groups to H3 parent cells: every row
+- **chunk_res_offset** (`int | Literal['auto'] | None | \_Unset`) – Align the row groups to H3 parent cells: every row
   group holds whole cells of resolution `file_res + chunk_res_offset`
   (the chunk resolution, recorded in the manifest and in each file's
   footer as `fused:chunk_res`), and `row_group_size` is ignored.
@@ -476,8 +481,12 @@ output raises and says so.
   share one; only a single cell with more than `row_group_size`
   rows is cut, into equal slices. The manifest records `"auto"` and the
   footer `fused:chunk_res` is `auto` (no single chunk
-  resolution). `None` (the default) writes row groups of
-  `row_group_size` rows and records no chunk resolution.
+  resolution). `None` writes row groups of `row_group_size`
+  rows and records no chunk resolution. Not passed (the default): a call
+  that adds to an existing output uses the output's row groups; a
+  call that writes a new output uses `"auto"`, except that it
+  uses `None` with `fill` or an integer `file_res`. Pass
+  `None` to get fixed-size row groups on a new output.
 - **on_null_point** (`Literal['raise', 'drop']`) – What to do with a row whose `point_column` is null
   (a null or NaN latitude or longitude, or a null geometry).
   `"raise"` (the default) fails the job on the first one;
@@ -498,8 +507,9 @@ output raises and says so.
   and `workers` (both sized from the instance by default; the
   writer threads are also cut so that each can hold the largest
   output file in memory, and an explicit `workers` is used as
-  given), `max_file_rows` (8,000,000; the most rows per file with
-  `file_res="auto"`, not allowed with an integer `file_res`).
+  given), `max_file_rows` (8,000,000; the most rows per file when
+  `file_res` is `"auto"` or resolves to it; it raises when
+  `file_res` is, or resolves to, an integer).
   An unknown key raises.
 - **base_url** (`str | None`) – Fused API base URL; defaults to the configured one.
 
