@@ -408,7 +408,7 @@ function walkDirectory(
         items.push({
           title: frontmatter.title,
           description: frontmatter.description,
-          url: `${BASE_URL}/${urlPath}`,
+          url: urlPath ? `${BASE_URL}/${urlPath}/` : `${BASE_URL}/`,
           path: relativePath,
           unlisted: frontmatter.unlisted,
           fullContent: frontmatter.fullContent,
@@ -579,7 +579,7 @@ This comprehensive reference contains the complete text of all Fused documentati
     // Add quick start links
     content += `## Quick Start
 
-- [Installation & Setup](${BASE_URL}/guide/getting-started/first-udf-basics) - Get started with Fused in minutes
+- [Installation & Setup](${BASE_URL}/guide/getting-started/first-udf-basics/) - Get started with Fused in minutes
 
 ---
 
