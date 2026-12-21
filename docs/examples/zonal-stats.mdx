@@ -8,25 +8,27 @@ description: Zonal statistics per farm with fused.catalog.imagery, using NDVI fr
 
 # Zonal Stats
 
-Zonal statistics summarize the pixels of a raster inside each polygon, such as a field's mean NDVI every two weeks or the crop that covers most of it each year. [`fused.catalog.imagery`](/python-sdk/api-reference/catalog#imagery) computes them when you pass `output="stats"`. It returns one row per polygon, with a value per date for each band and statistic you ask for, and works with every collection in [`fused.catalog.list()`](/python-sdk/api-reference/catalog#list).
+Zonal statistics summarize the raster pixels that fall inside each polygon. For continuous values such as reflectance, they are the mean, minimum, maximum or standard deviation of those pixels. For class maps such as crop type, they are the most common class and the pixel count of each class. [`fused.catalog.imagery`](/python-sdk/api-reference/catalog#imagery) computes them when you pass `output="stats"`, and returns one row per polygon with a value for each date. It works with every collection in [`fused.catalog.list()`](/python-sdk/api-reference/catalog#list).
 
-This example uses [HLS](https://www.earthdata.nasa.gov/data/projects/hls) (Harmonized Landsat Sentinel-2) for NDVI and the [USDA Cropland Data Layer](https://www.nass.usda.gov/Research_and_Science/Cropland/SARS1a.php) (CDL) for the crop grown each year, on farms in Iowa.
+This example computes them for farm fields in Iowa, using [HLS](https://www.earthdata.nasa.gov/data/projects/hls) (Harmonized Landsat Sentinel-2) for NDVI and the [USDA Cropland Data Layer](https://www.nass.usda.gov/Research_and_Science/Cropland/SARS1a.php) (CDL) for the crop grown each year.
 
 :::tip Using an AI agent?
-Copy [this file](https://docs.fused.io/skills/ZONAL_STATS.md) and pass it to your AI agent with your farm polygons. Every Fused skill is in the [skills index](https://docs.fused.io/skills/SKILL.md). Or paste this prompt:
+Paste this prompt into your AI agent. It reads the [zonal stats skill](https://docs.fused.io/skills/ZONAL_STATS.md), asks about your farms, and proposes a dataset and dates you can accept or change. Every Fused skill is in the [skills index](https://docs.fused.io/skills/SKILL.md).
 
 ```text
-Read https://docs.fused.io/skills/ZONAL_STATS.md. My farms are at s3://my-bucket/farms.geojson. Give me each farm's NDVI every two weeks through the 2025 season and the crop grown on it each year since 2016, and show them on a map.
+Read https://docs.fused.io/skills/ZONAL_STATS.md and compute zonal statistics for my farms.
 ```
 :::
+
+On a canvas, connect any node that returns polygons to an **Analytics** widget and press **Run**:
+
+<ClickZoomImage src="/img/examples/zonal-stats-analytics-widget.gif" alt="Dragging an edge from a node of farm polygons, adding an Analytics widget, running it, and switching between the map, table and chart views" />
 
 ## Try it out
 
 [**Open the Canvas →**](https://www.fused.io/canvas/fc_fused/hls_zonal_stats_showcase)
 
-The dashboard below shows 1,000 farm fields in northwest Iowa. Click a farm to see the crop grown on it each year from 2016 to 2025, and its NDVI through 2025 next to the median farm of each main crop.
-
-To load other farms, paste a public `s3://` or `https://` link to a GeoJSON, GeoParquet, GeoPackage or zipped shapefile and press **Run**. The dashboard reads up to 1,000 farms, and they need to be in the contiguous US, which CDL covers.
+The dashboard below shows 1,000 farm fields in northwest Iowa, colored by the crop grown on each in 2025. Click a farm to see its crop each year from 2016 to 2025, and its NDVI through 2025 next to the median farm of each main crop.
 
 <ScrollGuardIframe
   src="https://www.fused.io/share/fc_fused%2Fhls_zonal_stats_showcase/farm_time_series"
@@ -39,43 +41,35 @@ To load other farms, paste a public `s3://` or `https://` link to a GeoJSON, Geo
 
 ## How it works
 
-The dashboard gets its data from one UDF, `farm_zonal_stats`, which calls `fused.catalog.imagery` once for HLS and once for CDL over the same farms:
+For every farm, the dashboard computes two sets of zonal statistics with `fused.catalog.imagery`:
 
 | | NDVI | Crop each year |
 |---|---|---|
 | Collection | `hls2-s30`, HLS Sentinel-2 at 30 m | `usda-cdl`, the USDA Cropland Data Layer at 30 m |
 | Bands | `red`, `nir` | `cropland` |
-| Statistics | `mean` | `mode`, `counts` |
-| Dates | April to October 2025, a median every two weeks, clouds masked | 2016 to 2025, one map a year |
-| Per farm | NDVI for each two-week period: (nir − red) / (nir + red) | the main crop each year and its share of the farm's pixels |
+| Dates | April to October 2025, in two-week periods (pairs of ISO weeks, Monday to Sunday) | 2016 to 2025, one map a year |
+| Pixels | each pixel's median over the period's scenes, with cloud and shadow pixels left out | each pixel's crop class that year |
+| Statistics | `mean` of red and of NIR over the farm's pixels | `mode` and `counts` of the classes over the farm's pixels |
+| Per farm | NDVI for each period: (nir − red) / (nir + red) | the main crop each year and its share of the farm's pixels |
 
-For the 1,000 Iowa farms the UDF takes about 35 seconds. Results are cached, so the same farms load right away the next time. The [API reference](/python-sdk/api-reference/catalog#imagery) covers the other options of the call, such as more statistics, composites, cloud limits and binned counts.
-
-:::note
-CDL is a 30 m map, so pixels along a field's edge often belong to the next field, and a small field has few pixels. The crop's share of the farm's pixels shows how reliable each year's answer is. CDL for a year is released a few months after the season ends.
-:::
+For the 1,000 farms this takes about 35 seconds.
 
 ## Analytics widget
 
-The first row of the canvas computes zonal statistics without code. The **Imagery data catalog** lists every collection `fused.catalog.imagery` reads, with its bands, dates and resolution.
-
-<ClickZoomImage src="/img/examples/zonal-stats-catalog.jpg" alt="Imagery data catalog: HLS Sentinel-2 and Landsat surface reflectance, Sentinel-2 L2A, NAIP, Sentinel-1 RTC, 3DEP lidar and Copernicus DEM with their resolution, dates and band count" />
-
-The **analytics widget** reads the polygons of the node connected to it, here 100 Overture farmland fields near Boone, Iowa.
+The first row of the canvas computes the same statistics without code. The **Analytics** widget reads the polygons of the node connected to it, here 100 farm fields near Boone, Iowa from [Overture Maps](https://overturemaps.org/).
 
 1. Choose a dataset and bands, the statistics, the dates, a composite and cloud masking.
 2. Press **Run**. The map colors each farm by its value, and the time bar steps through the dates.
 
 <ClickZoomImage src="/img/examples/zonal-stats-widget-map.jpg" alt="Analytics widget: 100 Iowa farms colored by mean NIR reflectance of HLS Sentinel-2 for one two-week period, with the settings panel on the left and a time bar of the median farm below the map" />
 
-3. Open **Chart** to compare farms with the median and middle 50% of all farms, or **Table** for the values. **Download** exports them.
+3. Open **Table** for the value of each farm on each date. **Download** exports it.
 4. The **Code** panel under **Run** has the same call as a UDF.
 
-<ClickZoomImage src="/img/examples/zonal-stats-widget-chart.jpg" alt="Analytics widget chart: mean NIR of three farms every two weeks from April to October 2025 against the median and middle 50% of all 100 farms" />
-
-The widget sends up to 4,096 polygons per request and splits larger sets into several requests.
+<ClickZoomImage src="/img/examples/zonal-stats-widget-table.jpg" alt="Analytics widget table: mean red and NIR reflectance of each farm for each two-week period from April to October 2025, with the UDF code under the Run button" />
 
 ## Next steps
 
-- Try another collection, such as `sentinel-1-rtc`, `cop-dem-glo-30` or `esa-worldcover`. Browse them in the canvas's **Imagery data catalog**, or with `fused.catalog.list()`.
+- Try another collection, such as `sentinel-1-rtc`, `cop-dem-glo-30` or `esa-worldcover`. `fused.catalog.list()` lists them all.
 - See the [Sentinel-2 Gallery](/examples/sentinel-2) for composites and indices from the same catalog.
+- The [API reference](/python-sdk/api-reference/catalog#imagery) covers every option of `fused.catalog.imagery`.
