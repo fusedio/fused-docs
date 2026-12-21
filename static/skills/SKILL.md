@@ -1,6 +1,6 @@
 ---
 name: fused
-description: Use when a task involves Fused: calling or chaining UDFs over HTTP (udf.ai/fc_...), H3 hex datasets, fused-map widgets, share-URL widgets or Sentinel-2 imagery. Has the rules for every Fused task and routes to the page each task needs.
+description: Use when a task involves Fused: calling or chaining UDFs over HTTP (udf.ai/fc_...), H3 hex datasets, fused-map widgets, share-URL widgets, Sentinel-2 imagery or zonal stats per farm. Has the rules for every Fused task and routes to the page each task needs.
 ---
 
 # Fused
@@ -38,4 +38,5 @@ GET https://udf.ai/fc_<TOKEN>/<udf_name>.json?param1=value1&param2=value2
 - **Charts in a canvas**: a chart widget over a UDF, or a UDF that returns its own HTML chart → https://docs.fused.io/skills/CHARTS.md
 - **Charts, tables and inputs from a share URL**: a widget over UDF output, no canvas edit → https://docs.fused.io/skills/WIDGET.md
 - **Sentinel-2 imagery**: composites, indices, time series per field, H3 cells and maps → https://docs.fused.io/skills/SENTINEL2.md
+- **Zonal stats for farms**: give farm polygons, get NDVI per season (HLS) and the crop each year (USDA CDL) per farm, split large farm sets, map the result → https://docs.fused.io/skills/ZONAL_STATS.md
 - **Canvas files** (`canvas.toml`, UDF files, widget JSON): the Workbench skills → https://github.com/fusedio/skills
