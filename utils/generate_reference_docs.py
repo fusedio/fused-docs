@@ -12,6 +12,7 @@
 # Use as `uv run --reinstall-package fused utils/generate_reference_docs.py` in the root of this repo
 
 import importlib
+import importlib.metadata
 import re
 from pathlib import Path
 
@@ -129,6 +130,10 @@ print(f"Generating reference docs for fused version {fused.__version__}")
 
 
 ROOT = Path(__file__).parent / ".."
+if importlib.metadata.distribution("fused").read_text("direct_url.json") is None:
+    (ROOT / "utils" / "fused-version.txt").write_text(f"{fused.__version__}\n")
+else:
+    print("fused is not installed from PyPI, so utils/fused-version.txt is left unchanged")
 
 # We assume `fused` is installed in the env where we run this script (when running 
 # with `uv run`, this will be the latest released fused which uv installs in an isolated env)

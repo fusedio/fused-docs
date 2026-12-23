@@ -11,9 +11,9 @@
 #   2. Appears as a heading in the corresponding MDX file
 #
 # Red-green usage:
-#   uv run utils/test_api_reference_coverage.py           # red: see what's missing
+#   uv run --with "fused==$(cat utils/fused-version.txt)" utils/test_api_reference_coverage.py  # red
 #   uv run --reinstall-package fused utils/generate_reference_docs.py  # fix
-#   uv run utils/test_api_reference_coverage.py           # green: confirm all pass
+#   uv run --with "fused==$(cat utils/fused-version.txt)" utils/test_api_reference_coverage.py  # green
 
 import importlib
 import sys
@@ -27,6 +27,12 @@ ROOT = Path(__file__).parent / ".."
 
 # ── Package load ───────────────────────────────────────────────────────────────
 
+_DOCS_VERSION = (ROOT / "utils" / "fused-version.txt").read_text().strip()
+if fused.__version__ != _DOCS_VERSION:
+    sys.exit(
+        f"Installed fused v{fused.__version__}, but the API reference was generated for v{_DOCS_VERSION}.\n"
+        f'Run: uv run --with "fused=={_DOCS_VERSION}" utils/test_api_reference_coverage.py'
+    )
 print(f"Testing API reference coverage for fused v{fused.__version__}\n")
 mod = griffe.load("fused", docstring_parser="google")
 mod_api = mod["api"]
