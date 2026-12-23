@@ -4,6 +4,323 @@ title: fused.catalog
 toc_max_heading_level: 5
 ---
 
+## hex
+
+Shared H3 datasets: public data indexed once and read by name.
+
+A dataset such as ERA5 or gridMET is indexed once for every Fused environment.
+`fused.catalog.hex.query` reads it by name, with the selectors and the results
+of `fused.h3.query`; `fused.catalog.hex.list` shows what is available.
+Administrators add and index datasets with `fused.catalog.hex.index`.
+
+**Functions:**
+
+- [**delete**](#fused._catalog.hex.delete) – Remove a shared H3 dataset: readers stop seeing it at once and its
+- [**index**](#fused._catalog.hex.index) – Add a shared H3 dataset and index it, or index a registered one again.
+- [**index_status**](#fused._catalog.hex.index_status) – Describe the indexing of a shared H3 dataset, as `fused.h3.index_status`
+- [**list**](#fused._catalog.hex.list) – List the shared H3 datasets.
+- [**query**](#fused._catalog.hex.query) – Read the rows of a shared H3 dataset.
+- [**query_grouped**](#fused._catalog.hex.query_grouped) – Read the rows of a shared H3 dataset that fall in each of several areas,
+- [**schema**](#fused._catalog.hex.schema) – Describe a shared H3 dataset: how it is laid out and what columns it has.
+
+### fused.\_catalog.hex.delete
+
+```python
+delete(name: str, *, base_url: str | None = None) -> dict[str, Any]
+```
+
+Remove a shared H3 dataset: readers stop seeing it at once and its
+index is deleted. Only platform administrators can run it.
+
+**Parameters:**
+
+- **name** (`str`) – The dataset's name.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Raises:**
+
+- `HTTPError` – If the caller is not an administrator (403) or
+  the dataset does not exist (404).
+
+### fused.\_catalog.hex.index
+
+```python
+index(
+    name: str,
+    source: str | None = None,
+    hex_column: str = "hex",
+    time_column: str | None = None,
+    *,
+    partition_columns: str | list[str] | None = None,
+    redo: bool = False,
+    engine: InstanceType | None = None,
+    title: str | None = None,
+    base_url: str | None = None
+) -> TaskRun[Any]
+```
+
+Add a shared H3 dataset and index it, or index a registered one again.
+
+Only platform administrators can run it. Starts the same index run as
+`fused.h3.index` and returns as soon as it has started; follow it with
+`run.tail()` or `fused.catalog.hex.index_status`. Running it again is
+incremental, and a call while a run is in progress returns that run.
+
+**Parameters:**
+
+- **name** (`str`) – The dataset's name.
+- **source** (`str | None`) – The parquet tree to index, as `fused.h3.index` takes it as
+  `path`. Needed the first time; a registered dataset keeps it.
+  Changing it means deleting the dataset and adding it again.
+- **hex_column** (`str`) – Name of the H3 cell column present in every file.
+- **time_column** (`str | None`) – Optional. The column that time filters apply to, as for
+  `fused.h3.index`.
+- **partition_columns** (`str | list[str] | None`) – The `key=value` folder levels of the tree, as for
+  `fused.h3.index`.
+- **redo** (`bool`) – Read every file again instead of reusing unchanged ones.
+- **engine** (`InstanceType | None`) – A batch instance type such as `"medium"` for a large tree. If
+  None, the dataset's earlier choice, else the default, is used.
+- **title** (`str | None`) – A display name for the dataset.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `TaskRun[Any]` – The run that is indexing the dataset.
+
+**Raises:**
+
+- `HTTPError` – If the caller is not an administrator of the
+  deployment that indexes the catalog (403), or the name is
+  registered with another source or settings (409).
+
+**Example:**
+
+```python
+run = fused.catalog.hex.index(
+    "era5_daily", "s3://my-bucket/era5_daily/", time_column="time"
+)
+run.tail()
+```
+
+### fused.\_catalog.hex.index_status
+
+```python
+index_status(
+    name: str, *, base_url: str | None = None
+) -> dict[str, Any] | None
+```
+
+Describe the indexing of a shared H3 dataset, as `fused.h3.index_status`
+describes a location. Only administrators of the deployment that indexes the
+catalog can read it.
+
+**Parameters:**
+
+- **name** (`str`) – The dataset's name.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `dict[str, Any] | None` – None when there is no such dataset. Otherwise the dictionary
+  `fused.h3.index_status` returns.
+
+### fused.\_catalog.hex.list
+
+```python
+list(*, base_url: str | None = None) -> pd.DataFrame
+```
+
+List the shared H3 datasets.
+
+**Parameters:**
+
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `DataFrame` – A DataFrame with one row per dataset, sorted by `name` (pass it to
+  `query`), and the columns `title`, `source` (where the data was
+  indexed from), `time_column`, `partition_columns`, `resolution` (the
+  H3 resolution of the cells), `time_min` and `time_max`, `files`,
+  `rows` and `updated_at` (when it was last indexed).
+
+**Example:**
+
+```python
+fused.catalog.hex.list()[["name", "time_min", "time_max"]]
+```
+
+### fused.\_catalog.hex.query
+
+```python
+query(
+    name: str,
+    cell: str | None = None,
+    *,
+    lat: float | None = None,
+    lng: float | None = None,
+    bbox: tuple[float, float, float, float] | None = None,
+    hex_range: tuple[str, str] | None = None,
+    polygon: Any = None,
+    k: int | None = None,
+    contain: Literal["center", "full", "overlap"] | None = None,
+    time_min: str | None = None,
+    time_max: str | None = None,
+    partition: dict[str, Any] | None = None,
+    partition_range: dict[str, Any] | None = None,
+    columns: list[str] | None = None,
+    max_row_groups: int | None = None,
+    base_url: str | None = None,
+    **kwargs: Any
+) -> pd.DataFrame | Any
+```
+
+Read the rows of a shared H3 dataset.
+
+Takes the same selectors and returns the same rows as `fused.h3.query`
+(see it for each argument), reading the dataset `name` instead of a path
+you indexed. Runs anywhere you are signed in to Fused, as
+`fused.catalog.imagery` does.
+
+**Parameters:**
+
+- **name** (`str`) – The dataset's name, as `fused.catalog.hex.list` shows it.
+- **cell** (`str | None`) – An H3 cell id (as a hex string, e.g. `"8928308280fffff"`).
+- **lat** (`float | None`) – Latitude of a point selector. Requires `lng`.
+- **lng** (`float | None`) – Longitude of a point selector. Requires `lat`.
+- **bbox** (`tuple[float, float, float, float] | None`) – A `(min_lng, min_lat, max_lng, max_lat)` bounding box.
+- **hex_range** (`tuple[str, str] | None`) – An inclusive raw H3 cell-id range, as hex strings.
+- **polygon** (`Any`) – A polygon or multipolygon selector.
+- **k** (`int | None`) – Also keep every cell within `k` grid steps of a selected cell.
+- **contain** (`Literal['center', 'full', 'overlap'] | None`) – Which cells a polygon selects: `"center"`, `"full"` or
+  `"overlap"`.
+- **time_min** (`str | None`) – Inclusive lower bound (ISO datetime).
+- **time_max** (`str | None`) – Inclusive upper bound (ISO datetime).
+- **partition** (`dict[str, Any] | None`) – Keep only the folders whose partition values match, as for
+  `fused.h3.query`.
+- **partition_range** (`dict[str, Any] | None`) – Keep only the folders whose partition value lies in a
+  range, as for `fused.h3.query`.
+- **columns** (`list[str] | None`) – Which columns to read. Defaults to all columns.
+- **max_row_groups** (`int | None`) – How much of the dataset one page of the result may
+  read. It sets the page size, not a limit on the result.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment
+  and its regional reader. Given, the rows are read through that
+  server's API, which is available only inside UDFs running on
+  Fused.
+
+**Returns:**
+
+- `DataFrame | Any` – A pandas DataFrame of the matching rows.
+
+**Raises:**
+
+- `HTTPError` – If the dataset does not exist (404) or the request
+  is invalid (400).
+
+**Example:**
+
+```python
+df = fused.catalog.hex.query(
+    "era5_daily",
+    bbox=(-122.5, 37.7, -122.4, 37.8),
+    time_min="2024-01-01",
+    time_max="2024-01-31",
+)
+```
+
+### fused.\_catalog.hex.query_grouped
+
+```python
+query_grouped(
+    name: str,
+    geometries: Any,
+    *,
+    group_ids: list[int] | list[str] | None = None,
+    group_column: str = "group",
+    k: int | None = None,
+    contain: Literal["center", "full", "overlap"] | None = None,
+    time_min: str | None = None,
+    time_max: str | None = None,
+    partition: dict[str, Any] | None = None,
+    partition_range: dict[str, Any] | None = None,
+    columns: list[str] | None = None,
+    max_row_groups: int | None = None,
+    base_url: str | None = None
+) -> pd.DataFrame
+```
+
+Read the rows of a shared H3 dataset that fall in each of several areas,
+with a column saying which area selected each row.
+
+Takes the same arguments and returns the same rows as
+`fused.h3.query_grouped` (see it for each argument), reading the dataset
+`name` instead of a path you indexed.
+
+**Parameters:**
+
+- **name** (`str`) – The dataset's name, as `fused.catalog.hex.list` shows it.
+- **geometries** (`Any`) – The areas, in longitude/latitude (EPSG:4326): a list of
+  geometries, a GeoPandas `GeoDataFrame` or `GeoSeries`, a GeoJSON
+  `FeatureCollection`, or a dict mapping each area's id to its
+  geometry.
+- **group_ids** (`list[int] | list[str] | None`) – One ID per area, in the order of `geometries`. If None, the
+  area's zero-based index is used.
+- **group_column** (`str`) – Name of the column that says which area selected each
+  row. Defaults to `"group"`.
+- **k** (`int | None`) – Also keep every cell within `k` grid steps of a selected cell.
+- **contain** (`Literal['center', 'full', 'overlap'] | None`) – Which cells a polygon selects: `"center"`, `"full"` or
+  `"overlap"`.
+- **time_min** (`str | None`) – Inclusive lower bound (ISO datetime), for every area.
+- **time_max** (`str | None`) – Inclusive upper bound (ISO datetime), for every area.
+- **partition** (`dict[str, Any] | None`) – Keep only the folders whose partition values match, as for
+  `fused.h3.query`.
+- **partition_range** (`dict[str, Any] | None`) – Keep only the folders whose partition value lies in a
+  range, as for `fused.h3.query`.
+- **columns** (`list[str] | None`) – Which columns to read. The group column is always added, last.
+- **max_row_groups** (`int | None`) – How much of the dataset one page of the result may
+  read. It sets the page size, not a limit on the result.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `DataFrame` – A pandas DataFrame of the matching rows, with the group column last.
+
+**Example:**
+
+```python
+df = fused.catalog.hex.query_grouped(
+    "era5_daily",
+    {"north": "POLYGON ((...))", "south": "POLYGON ((...))"},
+    columns=["t2m"],
+)
+```
+
+### fused.\_catalog.hex.schema
+
+```python
+schema(name: str, *, base_url: str | None = None) -> dict[str, Any]
+```
+
+Describe a shared H3 dataset: how it is laid out and what columns it has.
+
+**Parameters:**
+
+- **name** (`str`) – The dataset's name, as `fused.catalog.hex.list` shows it.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `dict[str, Any]` – A dictionary with the dataset's `name`, `title`, `source`,
+  `hex_column`, `time_column`, `partition_columns`, `resolution`,
+  `time_min`, `time_max`, `files`, `rows`, `updated_at`, and `columns`:
+  a list of `{"name", "type"}`, one per column of its rows.
+
+**Raises:**
+
+- `HTTPError` – If the dataset does not exist (404).
+
+---
+
 ## imagery
 
 ```python
@@ -31,14 +348,21 @@ Read Harmonized Landsat Sentinel-2 imagery over an area.
 
 With `output="hex"` (the default), each H3 cell whose centre is in the area
 takes the pixel under its centre, for every scene in the range, so the
-result has one row per cell and scene. Values are not averaged and keep the
-band's stored type. Scenes on different tile grids are each read on their
-own grid. With `output="chip"`, the result has one row per scene and tile
-with the pixels of the area as they are stored. With `output="stats"`, it
+result has one row per cell and scene. Values are not averaged. Scenes on
+different tile grids are each read on their own grid. With
+`output="chip"`, the result has one row per scene and tile with the pixels
+of the area. With `output="stats"`, it
 has one row per polygon with statistics of its pixels per date.
 
 With `composite`, the scenes of each period are reduced to one value per
 cell (or per pixel) and band instead of being returned one by one.
+
+For many small fields, do not make one call per field from many threads:
+the data source's storage limits how many reads it answers per second, and
+a burst of calls is refused (`fused.types.UpstreamThrottledError`, an
+`HTTPError`, after waiting up to a minute, or 20 seconds in a realtime run). Pass the fields together as `bounds` (up to 4,096
+polygons per call, with `output="stats"` giving one row per polygon), or
+read one larger area once and mask it per field.
 
 **Parameters:**
 
@@ -89,8 +413,8 @@ cell (or per pixel) and band instead of being returned one by one.
   `output="hex"`, those pixels take the band's no-data value and
   rows with no data in any band are dropped. With
   `output="chip"`, those pixels take each band's no-data value
-  (-9999 for reflectance bands; for an unsigned band, its own
-  no-data value or the type's largest value) and scenes with no
+  (its own; without one, -9999, or the type's largest value for an
+  unsigned band) and scenes with no
   clear pixel are left out. When off (the default except
   with `output="stats"`), nothing is masked and no scene is left out.
   `mask_clouds=True` on a collection with no cloud mask band is an
@@ -129,10 +453,9 @@ cell (or per pixel) and band instead of being returned one by one.
 - **output** (`str`) – `"hex"` for H3 cells, `"chip"` for the pixels of `bounds` in
   each scene, or `"stats"` for statistics of each polygon per date.
   A chip covers the geometry's bounding box, and its pixels outside
-  the geometry are no data (-9999 for reflectance bands; for an
-  unsigned band, its own no-data value or the type's largest value),
-  cloud mask band included. With `mask_clouds`, a scene is kept only
-  if some pixel inside the geometry is clear.
+  the geometry take each band's no-data value, as with
+  `mask_clouds`, cloud mask band included. With `mask_clouds`, a
+  scene is kept only if some pixel inside the geometry is clear.
 - **stats** (`str | Sequence[str] | None`) – For `output="stats"`, any of `"mean"`, `"std"` (population),
   `"min"`, `"max"`, `"mode"` (the most frequent value, the smallest
   of those tied) and `"counts"` (the number of valid pixels of each
@@ -162,10 +485,11 @@ cell (or per pixel) and band instead of being returned one by one.
   each value is counted on its own; with `sql` it is the
   `<band>_bin_width` column, in stored units, if the query keeps
   it. For example `bins={"red": 20}`.
-- **scale** (`bool`) – For `output="stats"`, give the statistics in each band's
-  physical units: multiply by the scale the catalog records for the
-  band and add its offset (reflectance rather than reflectance times
-  10000, say). `"std"` takes the scale only, and the values of
+- **scale** (`bool`) – Give values in each band's physical units: multiply by the
+  scale the catalog records for the band and add its offset
+  (reflectance rather than reflectance times 10000, say). A scaled
+  band of `"hex"` or `"chip"` is float32 with NaN for no data. In
+  `"stats"`, `"std"` takes the scale only, and the values of
   `"counts"` are scaled like `"mode"`. A band with no scale is left
   as stored. Not with `sql`, which runs on the stored values: the
   result is then what the query returns. Default: `True`.
@@ -180,10 +504,10 @@ cell (or per pixel) and band instead of being returned one by one.
   in every scene whatever its processing baseline.
 
 With `output="hex"`, a DataFrame with `hex` (the H3 cell id), one
-column per band in the band's stored type (int16 for reflectance
-bands), `system_time_start` (the scene's UTC timestamp, null for a
-scene with no date, such as an elevation model) only when `time` is
-given.
+column per band (with `scale=False`, in the band's stored type: int16
+for reflectance bands), `system_time_start` (the scene's UTC
+timestamp, null for a scene with no date, such as an elevation model)
+only when `time` is given.
 
 With `output="chip"`, a DataFrame with one row per scene the area
 touches: `id` (the scene), `system_time_start` (UTC
@@ -195,11 +519,9 @@ corner, 0, pixel height, in `crs`), `corners` (longitude and latitude
 of the chip's top-left, top-right, bottom-right and bottom-left
 corners, eight floats, NaN for a corner outside the projection's
 domain), `h` and `w` (the chip's rows and columns), and one column per
-band with the chip's pixels as little-endian bytes of the band's stored
-type: int16 for reflectance bands, with -9999 for no data. With
-`mask_clouds`, masked pixels take the band's no-data value (-9999 for
-the reflectance bands; the band's own no-data value, or the type's
-largest value, for an unsigned band). Every scene of one tile has the
+band with the chip's pixels as little-endian bytes (with `scale=False`,
+of the band's stored type: int16 for reflectance bands, with -9999 for
+no data). Every scene of one tile has the
 same window, on the grid of its finest band.
 
 With `composite`, the bands are float32 with NaN where a period has no
@@ -358,6 +680,209 @@ Only platform administrators can read it.
   first run is in progress, the fields describing the index are None.
   The DataFrame is empty, with the same columns, when the catalog has not
   been indexed and no run is in progress.
+
+---
+
+## table
+
+Shared tables: `fused.table` over data that everyone on the platform can read.
+
+An administrator registers a table under a name with
+`fused.catalog.table.index`; anyone then reads it by that name with
+`fused.catalog.table.query`, which takes the same arguments as `fused.table.query`
+apart from `path` and `index`. `fused.catalog.table.list` shows the names.
+
+**Functions:**
+
+- [**delete_index**](#fused._catalog.table.delete_index) – Remove a shared table: its index is deleted and the name stops working.
+- [**index**](#fused._catalog.table.index) – Register a shared table and index it, or index it again.
+- [**index_status**](#fused._catalog.table.index_status) – Describe the index of a shared table. Only administrators can read it.
+- [**list**](#fused._catalog.table.list) – List the shared tables.
+- [**query**](#fused._catalog.table.query) – Read the rows of a shared table that fall inside a bounding box and meet
+
+### fused.\_catalog.table.delete_index
+
+```python
+delete_index(name: str, *, base_url: str | None = None) -> pd.DataFrame
+```
+
+Remove a shared table: its index is deleted and the name stops working.
+The data at its path is never touched. Only administrators can run it.
+
+**Parameters:**
+
+- **name** (`str`) – The table's name.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `DataFrame` – A one-row DataFrame with `name` and `deleted`, the number of index
+  files removed.
+
+**Raises:**
+
+- `HTTPError` – If the caller is not an administrator (403), the
+  table does not exist (404), or an index run is in progress (409).
+
+### fused.\_catalog.table.index
+
+```python
+index(
+    name: str,
+    path: str,
+    columns: builtins.list[str] | None = None,
+    bbox: str | builtins.list[str] | None = "auto",
+    redo: bool = False,
+    engine: InstanceType | Literal["realtime"] = "realtime",
+    base_url: str | None = None,
+) -> TaskRun[Any]
+```
+
+Register a shared table and index it, or index it again.
+
+Only platform administrators can run it. Like `fused.table.index`, it
+starts a run that reads the footers of the parquet files under `path` and
+returns as soon as the run has started; follow it with `run.tail()` or
+`fused.catalog.table.index_status`. The data stays where it is. Running it
+again is incremental: files unchanged since the last run are not read
+again.
+
+**Parameters:**
+
+- **name** (`str`) – The name readers use to query the table.
+- **path** (`str`) – Folder of parquet files, e.g. `s3://my-bucket/my-table/`. Files
+  whose name starts with `_` or `.` are skipped.
+- **columns** (`builtins.list[str] | None`) – Columns to record value ranges for, so that filters on them
+  can skip row groups. Defaults to none.
+- **bbox** (`str | builtins.list[str] | None`) – How to find each row's bounding box. `"auto"` uses the table's
+  GeoParquet bounding-box column when it has one. Give the four
+  column names `[xmin, ymin, xmax, ymax]` to use those columns, or
+  `None` to index without boxes.
+- **redo** (`bool`) – Read every file again instead of reusing unchanged ones.
+- **engine** (`InstanceType | Literal['realtime']`) – `"realtime"`, or a batch instance type such as `"medium"`
+  for a large folder.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `TaskRun[Any]` – The run that is building the index.
+
+**Raises:**
+
+- `HTTPError` – If the caller is not an administrator (403), or
+  `path` is not a folder of parquet files that can be read (400).
+
+**Example:**
+
+```python
+run = fused.catalog.table.index("buildings", "s3://my-bucket/buildings/")
+run.tail()
+gdf = fused.catalog.table.query("buildings", (-122.5, 37.5, -122, 38))
+```
+
+### fused.\_catalog.table.index_status
+
+```python
+index_status(name: str, *, base_url: str | None = None) -> pd.DataFrame
+```
+
+Describe the index of a shared table. Only administrators can read it.
+
+**Parameters:**
+
+- **name** (`str`) – The table's name.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `DataFrame` – A one-row DataFrame with `name`, `path` (where the data is), `status`
+  (`"not_indexed"`, `"indexing"`, `"ready"` or `"error"`), `indexing`
+  (True while a run is in progress), `job_id` (the id of the run in
+  progress; None when there is none), `generation` (which build of the
+  index is live), `files`, `row_groups` and `rows` (what it covers) and
+  `error` (why the index cannot be read, when `status` is `"error"`).
+  The DataFrame is empty, with the same columns, when no table has this
+  name.
+
+### fused.\_catalog.table.list
+
+```python
+list(*, base_url: str | None = None) -> pd.DataFrame
+```
+
+List the shared tables.
+
+**Parameters:**
+
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `DataFrame` – A DataFrame with one row per table and the columns `name` (pass it to
+  `query`) and `path` (where the data is).
+
+**Example:**
+
+```python
+fused.catalog.table.list()
+```
+
+### fused.\_catalog.table.query
+
+```python
+query(
+    name: str,
+    bbox: tuple[float, float, float, float] | Any | None = None,
+    *,
+    filters: Iterable[Sequence[Any]] | None = None,
+    columns: Iterable[str] | None = None,
+    sql: str | None = None,
+    clip: bool = False,
+    subpath: str | None = None,
+    return_timings: bool = False
+) -> pd.DataFrame | tuple[pd.DataFrame, dict[str, int]]
+```
+
+Read the rows of a shared table that fall inside a bounding box and meet
+filters.
+
+Takes the arguments of `fused.table.query` apart from `path` and `index`,
+and returns the same result.
+
+**Parameters:**
+
+- **name** (`str`) – The table's name, as `fused.catalog.table.list` shows it.
+- **bbox** (`tuple[float, float, float, float] | Any | None`) – `(min_lng, min_lat, max_lng, max_lat)` in EPSG:4326, or any
+  object with `bounds` or `total_bounds`, such as a shapely geometry,
+  a GeoSeries or a GeoDataFrame. Optional.
+- **filters** (`Iterable[Sequence[Any]] | None`) – Conditions every returned row meets, as `[column, op, value]`
+  lists, where `op` is one of `==`, `=`, `!=`, `<`, `<=`, `>`, `>=`,
+  `in` or `not in` (which take a list).
+- **columns** (`Iterable[str] | None`) – Read only these columns. The geometry column is returned only
+  if listed.
+- **sql** (`str | None`) – A DuckDB SQL query to run over the matching rows, which are
+  available as the table `df`.
+- **clip** (`bool`) – Cut geometries that cross the box at its edge. Requires `bbox`.
+- **subpath** (`str | None`) – Read only the files whose path relative to the table's data
+  starts with this text, e.g. `"2022/"`.
+- **return_timings** (`bool`) – Also return how long each step of the query took.
+
+**Returns:**
+
+- `DataFrame | tuple[DataFrame, dict[str, int]]` – A GeoDataFrame in EPSG:4326 when the result has a geometry column,
+  otherwise a DataFrame. With `return_timings`, a tuple of that frame and
+  a dict mapping each step to its milliseconds.
+
+**Raises:**
+
+- `HTTPError` – If the table does not exist or has not been
+  indexed yet (404), or the request is invalid (400).
+
+**Example:**
+
+```python
+gdf = fused.catalog.table.query("buildings", (-122.5, 37.5, -122, 38))
+```
 
 ---
 
