@@ -11,7 +11,7 @@
 uv run --reinstall-package fused utils/generate_reference_docs.py
 
 # Verify coverage (every allowlisted method exists in the package AND in the MDX)
-uv run utils/test_api_reference_coverage.py
+uv run --with "fused==$(cat utils/fused-version.txt)" utils/test_api_reference_coverage.py
 ```
 
 Regenerate the `GET /h3/query` parameter table from the deployed server's OpenAPI spec with `python3 utils/generate_rest_reference.py`.
@@ -56,7 +56,7 @@ The `fused.h3`, `fused.h3.sources`, `fused.catalog`, `fused.bbox` and `fused.tab
 Run both checks in parallel:
 
 ```bash
-uv run utils/test_api_reference_coverage.py &
+uv run --with "fused==$(cat utils/fused-version.txt)" utils/test_api_reference_coverage.py &
 npm run build &
 wait
 ```
