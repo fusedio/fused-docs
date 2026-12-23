@@ -72,7 +72,7 @@ Detailed references for common tasks are in `.claude/commands/` — readable dir
 ```bash
 npm run build                              # full SSG build — required before any PR
 npm run check-links                        # fast check for broken internal page/asset links
-uv run utils/test_api_reference_coverage.py   # API reference coverage gate
+uv run --with "fused==$(cat utils/fused-version.txt)" utils/test_api_reference_coverage.py   # API reference coverage gate
 uv run utils/test_doc_snippets.py          # syntax-check all Python blocks in docs
 ```
 
