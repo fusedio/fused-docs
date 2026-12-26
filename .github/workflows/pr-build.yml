@@ -16,6 +16,10 @@ permissions:
     id-token: write
     contents: read
 
+concurrency:
+    group: pr-build-${{ github.event.number || github.ref }}
+    cancel-in-progress: true
+
 env:
     # Using same bucket name as for staging deployment 
     BUCKET_NAME: 's3://docs-staging.fused.io'
@@ -58,16 +62,6 @@ jobs:
             path: node_modules
             key: ${{ runner.os }}-node-modules-${{ hashFiles('package-lock.json') }}
 
-        # Cache webpack/Docusaurus build artifacts separately so incremental builds reuse
-        # prior compilation work even across commits (restore-keys find the most recent match)
-        - name: Cache webpack build artifacts
-          uses: actions/cache@v4
-          with:
-            path: node_modules/.cache
-            key: ${{ runner.os }}-webpack-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
-            restore-keys: |
-              ${{ runner.os }}-webpack-${{ hashFiles('package-lock.json') }}-
-
         - name: Install dependencies
           if: steps.cache-node-modules.outputs.cache-hit != 'true'
           run: npm ci
@@ -77,118 +71,19 @@ jobs:
             DEPLOYMENT_URL: 'https://docs-staging.fused.io'
             BASE_URL: '/pr/${{github.event.number}}'
             IS_STAGING: 'true'
+            DOCUSAURUS_NO_PERSISTENT_CACHE: 'true'
           run: npm run build
         
-        - name: Test critical links locally
+        - name: Check critical pages and redirects were built
           run: |
-            # Start local server in background
-            echo "🚀 Starting local server..."
-            npx serve build -l 8080 > /dev/null 2>&1 &
-            SERVER_PID=$!
-            
-            # Wait for server to be ready (with timeout)
-            echo "⏳ Waiting for server to start..."
-            for i in {1..10}; do
-              if curl -sf http://localhost:8080/ > /dev/null; then
-                echo "✅ Server ready after ${i} attempts"
-                break
-              fi
-              if [ $i -eq 10 ]; then
-                echo "❌ Server failed to start after 10 attempts"
-                kill $SERVER_PID
-                exit 1
-              fi
-              sleep 1
+            for page in . blog quickstart/data-science guide/getting-started/first-udf-basics examples/zonal-stats workbench/overview python-sdk tutorials/2min-with-fused core-concepts/run-udfs/run-small-udfs; do
+              test -f "build/$page/index.html" || { echo "::error::$page was not built"; exit 1; }
             done
-            
-            # Test critical pages (revamped structure)
-            echo ""
-            echo "🔗 Testing critical links..."
-            
-            if curl -sf http://localhost:8080/ > /dev/null; then
-              echo "  ✅ Homepage: OK"
-            else
-              echo "  ❌ Homepage: FAILED"
-              kill $SERVER_PID
-              exit 1
-            fi
-            
-            if curl -sf http://localhost:8080/blog/ > /dev/null; then
-              echo "  ✅ Blog: OK"
-            else
-              echo "  ❌ Blog: FAILED"
-              kill $SERVER_PID
-              exit 1
-            fi
-            
-            if curl -sf http://localhost:8080/quickstart/data-science > /dev/null; then
-              echo "  ✅ Quickstart: OK"
-            else
-              echo "  ❌ Quickstart: FAILED"
-              kill $SERVER_PID
-              exit 1
-            fi
-            
-            if curl -sf http://localhost:8080/guide/getting-started/first-udf-basics > /dev/null; then
-              echo "  ✅ Guide - Getting Started: OK"
-            else
-              echo "  ❌ Guide - Getting Started: FAILED"
-              kill $SERVER_PID
-              exit 1
-            fi
-            
-            if curl -sf http://localhost:8080/examples/zonal-stats > /dev/null; then
-              echo "  ✅ Examples: OK"
-            else
-              echo "  ❌ Examples: FAILED"
-              kill $SERVER_PID
-              exit 1
-            fi
-            
-            if curl -sf http://localhost:8080/workbench/overview > /dev/null; then
-              echo "  ✅ Workbench: OK"
-            else
-              echo "  ❌ Workbench: FAILED"
-              kill $SERVER_PID
-              exit 1
-            fi
-            
-            if curl -sf http://localhost:8080/python-sdk/ > /dev/null; then
-              echo "  ✅ Python SDK: OK"
-            else
-              echo "  ❌ Python SDK: FAILED"
-              kill $SERVER_PID
-              exit 1
-            fi
-            
-            # Test legacy redirects (should return redirect HTML, not 404)
-            echo ""
-            echo "🔄 Testing legacy redirects..."
-            
-            if curl -sf http://localhost:8080/tutorials/2min-with-fused > /dev/null; then
-              echo "  ✅ /tutorials/2min-with-fused redirect: OK"
-            else
-              echo "  ❌ /tutorials/2min-with-fused redirect: FAILED"
-              kill $SERVER_PID
-              exit 1
-            fi
-            
-            if curl -sf http://localhost:8080/core-concepts/run-udfs/run-small-udfs > /dev/null; then
-              echo "  ✅ /core-concepts/run-udfs redirect: OK"
-            else
-              echo "  ❌ /core-concepts/run-udfs redirect: FAILED"
-              kill $SERVER_PID
-              exit 1
-            fi
-            
-            # Kill server
-            kill $SERVER_PID
-            echo ""
-            echo "✨ All critical links and redirects work locally"
-        
+
         # Is this correct? 
         - name: Copy Docusaurus website to staging bucket to new PR prefix ${{env.BUCKET_NAME}}/pr/${{github.event.number}}/
           run: |
+            aws configure set default.s3.max_concurrent_requests 64
             aws --region us-east-2 s3 sync --delete --storage-class INTELLIGENT_TIERING build ${{env.BUCKET_NAME}}/pr/${{github.event.number}}
 
         - name: Invalidate CloudFront distribution for PR
