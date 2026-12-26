@@ -1,0 +1,51 @@
+name: Nightly link check
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: nightly-link-check
+
+jobs:
+  check:
+    if: github.repository == 'fusedio/fused-docs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            docs
+            scripts
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 23.1.0
+
+      - name: Check links
+        run: |
+          node --max-http-header-size=65536 scripts/check-live-links.js > report.md
+          cat report.md
+
+      - name: Update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Dead links in the docs
+        run: |
+          issue=$(gh issue list --state open --author "app/github-actions" --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if grep -q '^## Dead links' report.md; then
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --body-file report.md
+            else
+              gh issue create --title "$TITLE" --body-file report.md
+            fi
+          elif [ ! -s report.md ] && [ -n "$issue" ]; then
+            gh issue close "$issue" --comment "All links work again."
+          fi
