@@ -118,11 +118,17 @@ _env = _prepare_env(Environment(
 _env.filters['strip_doctest'] = _strip_doctest
 
 
+def fix_anchors(text: str) -> str:
+    """Match the site's heading ids (no dots) and show `fused.catalog`, not its private module."""
+    text = re.sub(r"fused\.\\?_catalog\.", "fused.catalog.", text)
+    return re.sub(r"\]\(#([\w.]+)\)", lambda m: f"](#{m[1].replace('.', '').lower()})", text)
+
+
 def render_object_docs(obj, config=None):
     """render_object_docs using the custom env (template overrides + strip_doctest filter)."""
     context = _prepare_context(obj, config)
     rendered = _env.get_template(f"{obj.kind.value}.md.jinja").render(**context)
-    return _mdformat.text(rendered)
+    return fix_anchors(_mdformat.text(rendered))
 
 
 import fused
