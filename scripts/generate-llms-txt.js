@@ -144,19 +144,11 @@ function cleanMarkdownForFullText(content) {
 function simplifyPythonSignatures(content) {
   // Simplify Python function signatures to just name() -> ReturnType
   // This removes all the parameter details since they're documented separately
-  return content
-    .replace(
-      /```python\n([a-zA-Z_][a-zA-Z0-9_.]*)\([^)]*(?:\n[^`]*)*?\) -> ([^\n]+)\n```/g,
-      (match, funcName, returnType) => {
-        return `\`\`\`\n${funcName}() -> ${returnType}\n\`\`\``;
-      },
-    )
-    .replace(
-      /```python\n([a-zA-Z_][a-zA-Z0-9_.]*)\([^)]*(?:\n[^`]*)*?\)\n```/g,
-      (match, funcName) => {
-        return `\`\`\`\n${funcName}()\n\`\`\``;
-      },
-    );
+  return content.replace(
+    /```python\n([a-zA-Z_][\w.]*)\((?:[^\n`]*|\n(?:[ \t][^\n`]*\n)+)\)( -> [^\n]+)?\n```/g,
+    (match, funcName, returnType = "") =>
+      `\`\`\`\n${funcName}()${returnType}\n\`\`\``,
+  );
 }
 
 function filterHiddenParameters(content) {
