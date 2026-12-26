@@ -17,6 +17,11 @@ const config: Config = {
 
   trailingSlash: true,
 
+  future: {
+    v4: { removeLegacyPostBuildHeadAttribute: true },
+    experimental_faster: true,
+  },
+
   // Production URL configuration
   url: process.env.DEPLOYMENT_URL || "https://docs.fused.io",
   baseUrl: process.env.BASE_URL || "/",

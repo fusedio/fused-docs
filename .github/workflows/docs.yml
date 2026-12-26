@@ -8,6 +8,10 @@ permissions:
   id-token: write # This is required for requesting the JWT
   contents: read # This is required for actions/checkout
 
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   BUCKET_NAME: ${{ github.ref == 'refs/heads/main' && 's3://www.fused.io/' || 's3://docs-staging.fused.io/' }}
   CLOUDFRONT_ID: ${{ github.ref == 'refs/heads/main' && 'E2ZP0BRHQ20MYJ' || 'E33Z2H4C1WZOKH' }}
@@ -42,16 +46,6 @@ jobs:
           path: node_modules
           key: ${{ runner.os }}-node-modules-${{ hashFiles('package-lock.json') }}
 
-      # Cache webpack/Docusaurus build artifacts separately so incremental builds reuse
-      # prior compilation work even across commits (restore-keys find the most recent match)
-      - name: Cache webpack build artifacts
-        uses: actions/cache@v4
-        with:
-          path: node_modules/.cache
-          key: ${{ runner.os }}-webpack-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-webpack-${{ hashFiles('package-lock.json') }}-
-
       - name: Install dependencies
         if: steps.cache-node-modules.outputs.cache-hit != 'true'
         run: npm ci
@@ -61,6 +55,7 @@ jobs:
           DEPLOYMENT_URL: 'https://docs.fused.io'
           BASE_URL: '/'
           IS_STAGING: 'false'
+          DOCUSAURUS_NO_PERSISTENT_CACHE: 'true'
         run: npm run build
 
       #-------------------------------#
@@ -70,7 +65,9 @@ jobs:
       - name: Publish website
         shell: bash
         run: |
-          aws s3 sync ./build $BUCKET_NAME --delete
+          aws configure set default.s3.max_concurrent_requests 64
+          aws s3 sync ./build/assets ${BUCKET_NAME}assets
+          aws s3 sync ./build $BUCKET_NAME --delete --exclude "assets/*"
 
       - name: Invalidate CloudFront distribution
         shell: bash
