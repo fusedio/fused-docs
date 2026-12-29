@@ -53,10 +53,11 @@ index(
     *,
     partition_columns: str | list[str] | None = None,
     redo: bool = False,
-    engine: InstanceType | None = None,
+    engine: InstanceType | Literal["realtime"] | None = None,
+    options: dict[str, Any] | None = None,
     title: str | None = None,
     base_url: str | None = None
-) -> TaskRun[Any]
+) -> TaskRun[Any] | Run
 ```
 
 Add a shared H3 dataset and index it, or index a registered one again.
@@ -65,6 +66,7 @@ Only platform administrators can run it. Starts the same index run as
 `fused.h3.index` and returns as soon as it has started; follow it with
 `run.tail()` or `fused.catalog.hex.index_status`. Running it again is
 incremental, and a call while a run is in progress returns that run.
+`engine` and `options` work as they do for `fused.h3.index`.
 
 **Parameters:**
 
@@ -78,14 +80,28 @@ incremental, and a call while a run is in progress returns that run.
 - **partition_columns** (`str | list[str] | None`) – The `key=value` folder levels of the tree, as for
   `fused.h3.index`.
 - **redo** (`bool`) – Read every file again instead of reusing unchanged ones.
-- **engine** (`InstanceType | None`) – A batch instance type such as `"medium"` for a large tree. If
-  None, the dataset's earlier choice, else the default, is used.
+- **engine** (`InstanceType | Literal['realtime'] | None`) – `"realtime"` starts at once but is limited to a few minutes,
+  and is refused at launch when more than about 1,000 files per
+  instance are still to be read; the error names the engine or the
+  `instances` count to use instead. A batch instance type or alias
+  (`"small"`, `"medium"`, ...) has no time limit; use it for a large
+  tree. If None, the engine the dataset was last indexed with, else
+  `"realtime"`, is used.
+- **options** (`dict[str, Any] | None`) – Tuning, as a dict. `"instances"`: how many instances share
+  the folders (default 1, or the count the dataset was last indexed
+  with). The folders are split into that many slices of similar
+  size in bytes, each slice runs on its own instance, and the last
+  slice to finish finalizes the dataset. The run is then a `Run`
+  with one job per slice; `run.retry()` runs the failed slices
+  again. Works with any engine.
 - **title** (`str | None`) – A display name for the dataset.
 - **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
 
 **Returns:**
 
-- `TaskRun[Any]` – The run that is indexing the dataset.
+- `TaskRun[Any] | Run` – The `TaskRun` of the indexing run, or with `options={"instances": N}`
+  (N above 1) a `Run` of one job per slice, which has the same `tail()`,
+  `status()` and `done()`.
 
 **Raises:**
 
@@ -171,6 +187,7 @@ query(
     columns: list[str] | None = None,
     max_row_groups: int | None = None,
     base_url: str | None = None,
+    sql: str | None = None,
     **kwargs: Any
 ) -> pd.DataFrame | Any
 ```
@@ -207,10 +224,17 @@ you indexed. Runs anywhere you are signed in to Fused, as
   and its regional reader. Given, the rows are read through that
   server's API, which is available only inside UDFs running on
   Fused.
+- **sql** (`str | None`) – A DuckDB SQL query to run over the matching rows, available as
+  the table `df`. The reader runs it, so `base_url` must be None.
+  The query runs over the whole result, which must fit one page:
+  `max_row_groups` defaults to its largest value, 4,096, and a
+  larger result is refused (narrow the selector). With no matching
+  row it runs over an empty `df`, as for `fused.h3.query`.
 
 **Returns:**
 
-- `DataFrame | Any` – A pandas DataFrame of the matching rows.
+- `DataFrame | Any` – A pandas DataFrame of the matching rows, or the result of `sql`
+  (a GeoDataFrame when it keeps a geometry column).
 
 **Raises:**
 
@@ -245,7 +269,8 @@ query_grouped(
     partition_range: dict[str, Any] | None = None,
     columns: list[str] | None = None,
     max_row_groups: int | None = None,
-    base_url: str | None = None
+    base_url: str | None = None,
+    sql: str | None = None
 ) -> pd.DataFrame
 ```
 
@@ -280,10 +305,14 @@ Takes the same arguments and returns the same rows as
 - **max_row_groups** (`int | None`) – How much of the dataset one page of the result may
   read. It sets the page size, not a limit on the result.
 - **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+- **sql** (`str | None`) – A DuckDB SQL query to run over the matching rows, with their
+  group column, available as the table `df`, as for
+  `fused.h3.query_grouped`. `base_url` must then be None.
 
 **Returns:**
 
-- `DataFrame` – A pandas DataFrame of the matching rows, with the group column last.
+- `DataFrame` – A pandas DataFrame of the matching rows, with the group column last,
+  or the result of `sql`.
 
 **Example:**
 
@@ -336,6 +365,7 @@ imagery(
     max_cloud_pct: int = 100,
     composite: str | None = None,
     reducer: str | None = None,
+    every: str | None = None,
     output: str = "hex",
     stats: str | Sequence[str] | None = None,
     bins: int | dict[str, int] | None = None,
@@ -391,7 +421,11 @@ read one larger area once and mask it per field.
   `end`, and either end of a pair may be `None` to leave it open.
   A yearly collection (one map a year, dated 1 January) gives every
   year the dates touch: `"2019-06-01/2021-06-01"` reads 2019, 2020
-  and 2021. Default: every date.
+  and 2021. A GOES-East collection needs a start, takes UTC times of
+  day, `("2026-05-30T18:00Z", "2026-05-30T19:00Z")`, and with an open
+  end reads up to its newest scan, a few minutes old; a read too
+  large for one call is split by time, except with `composite`,
+  `sql` or `output="stats"`. Default: every date.
 - **bands** (`str | Sequence[str] | None`) – Bands to return, in this order; a single name is one band.
   The result has exactly these band columns on every call, whether
   or not a scene is found. A file that stores several bands per
@@ -425,7 +459,8 @@ read one larger area once and mask it per field.
   Only for `output="hex"`.
 - **sql** (`str | None`) – A DuckDB SQL query to run over the result, available as the table
   `df`. With several polygons, its rows are grouped per polygon only
-  when it keeps `system_index`.
+  when it keeps `system_index`. A missing GOES-East value is NaN,
+  which makes an average NaN: leave it out with `isnan`.
 - **max_cloud_pct** (`int`) – Skip a scene whose percentage of cloud pixels (as
   `mask_clouds` marks them) among its pixels with data inside the
   area (each polygon on its own) is above this value, 0 to 100,
@@ -439,7 +474,10 @@ read one larger area once and mask it per field.
   per pair of ISO weeks of the ISO year (W01 and W02, and so on;
   W53 alone), and `"all"` one over the whole range. A scene counts only
   where every requested band has a valid value: not no-data, not
-  NaN, and not masked when `mask_clouds` is on. Default: `None` or
+  NaN, and not masked when `mask_clouds` is on. GOES-East bands
+  `C01` to `C06` have no data at night, except for strong heat such
+  as a fire: for a daily value, use `"day"` with
+  `reducer="median"`. Default: `None` or
   `"none"`, one row per scene. For `output="stats"`, the default is
   `"day"`, and `"none"` takes, per polygon and date, the scene whose
   tile holds most of the polygon.
@@ -450,6 +488,10 @@ read one larger area once and mask it per field.
   Not with `"none"`; needs `composite` except for `output="stats"`.
   Default: `"first"`, or for `output="stats"` `"last"` when every
   band read holds class codes and `"median"` otherwise.
+- **every** (`str | None`) – Read only the earliest pass over each tile in each step of
+  this length, counted from the start of `time`: `"30min"`, `"6h"`,
+  `"7d"`. Scenes are dropped before any file is read, so not with
+  `max_cloud_pct`. Default: every scene.
 - **output** (`str`) – `"hex"` for H3 cells, `"chip"` for the pixels of `bounds` in
   each scene, or `"stats"` for statistics of each polygon per date.
   A chip covers the geometry's bounding box, and its pixels outside
@@ -699,6 +741,7 @@ apart from `path` and `index`. `fused.catalog.table.list` shows the names.
 - [**index_status**](#fusedcatalogtableindex_status) – Describe the index of a shared table. Only administrators can read it.
 - [**list**](#fusedcatalogtablelist) – List the shared tables.
 - [**query**](#fusedcatalogtablequery) – Read the rows of a shared table that fall inside a bounding box and meet
+- [**subpaths**](#fusedcatalogtablesubpaths) – List the folders and files one level below `prefix` in a shared table,
 
 ### fused.catalog.table.delete_index
 
@@ -735,6 +778,7 @@ index(
     redo: bool = False,
     engine: InstanceType | Literal["realtime"] = "realtime",
     base_url: str | None = None,
+    title: str | None = None,
 ) -> TaskRun[Any]
 ```
 
@@ -762,6 +806,9 @@ again.
 - **engine** (`InstanceType | Literal['realtime']`) – `"realtime"`, or a batch instance type such as `"medium"`
   for a large folder.
 - **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+- **title** (`str | None`) – A display name for the table, shown by `fused.catalog.table.list`.
+  When omitted, the title the table already has is kept. Giving a
+  different title than the one it has raises an error.
 
 **Returns:**
 
@@ -769,8 +816,9 @@ again.
 
 **Raises:**
 
-- `HTTPError` – If the caller is not an administrator (403), or
-  `path` is not a folder of parquet files that can be read (400).
+- `HTTPError` – If the caller is not an administrator (403),
+  `path` is not a folder of parquet files that can be read (400), or
+  the name is registered for another path or title (409).
 
 **Example:**
 
@@ -819,7 +867,8 @@ List the shared tables.
 **Returns:**
 
 - `DataFrame` – A DataFrame with one row per table and the columns `name` (pass it to
-  `query`) and `path` (where the data is).
+  `query`), `title` (a display name, None when the table has none) and
+  `path` (where the data is).
 
 **Example:**
 
@@ -864,7 +913,12 @@ and returns the same result.
   available as the table `df`.
 - **clip** (`bool`) – Cut geometries that cross the box at its edge. Requires `bbox`.
 - **subpath** (`str | None`) – Read only the files whose path relative to the table's data
-  starts with this text, e.g. `"2022/"`.
+  starts with this text, e.g. `"2022/"`. List the values that exist
+  with `fused.catalog.table.subpaths`. It is a plain string prefix,
+  so pass the trailing slash (`"2022/"`, not `"2022"`, which also
+  matches `"2022-old/..."`). It must be relative, not a URL or a path
+  starting with `/`. A subpath that matches no file returns an empty
+  result.
 - **return_timings** (`bool`) – Also return how long each step of the query took.
 
 **Returns:**
@@ -882,6 +936,53 @@ and returns the same result.
 
 ```python
 gdf = fused.catalog.table.query("buildings", (-122.5, 37.5, -122, 38))
+```
+
+### fused.catalog.table.subpaths
+
+```python
+subpaths(
+    name: str,
+    prefix: str = "",
+    *,
+    refresh: bool = False,
+    base_url: str | None = None
+) -> pd.DataFrame
+```
+
+List the folders and files one level below `prefix` in a shared table,
+to choose the `subpath` of `fused.catalog.table.query`.
+
+**Parameters:**
+
+- **name** (`str`) – The table's name, as `fused.catalog.table.list` shows it.
+- **prefix** (`str`) – Where to look, relative to the table's data, e.g. `"2022/"`.
+  Empty for the top level. It is a plain string prefix: pass the
+  trailing slash to list inside a folder.
+- **refresh** (`bool`) – Check for a newer index first.
+- **base_url** (`str | None`) – Base URL for the API. If None, uses the current environment.
+
+**Returns:**
+
+- `DataFrame` – A DataFrame sorted by `subpath`, with one row per folder or file and the
+  columns `subpath` (pass it to `query`, or to `subpaths` as the next
+  `prefix`; folders end with `/`), `is_folder`, `files` (how many data
+  files are at or under it) and `rows`. Empty, with the same columns,
+  when nothing matches `prefix`.
+
+**Raises:**
+
+- `HTTPError` – If the table does not exist or has not been
+  indexed yet (404), or `prefix` is a URL or starts with `/` (422).
+
+**Example:**
+
+```python
+fused.catalog.table.subpaths("buildings")  # e.g. 2021/, 2022/
+fused.catalog.table.subpaths("buildings", "2022/")  # e.g. 2022/01/, 2022/02/
+gdf = fused.catalog.table.query(
+    "buildings", (-122.5, 37.5, -122, 38), subpath="2022/01/"
+)
 ```
 
 ---
@@ -906,8 +1007,9 @@ List the imagery collections of the catalog.
   often a place has a new scene: `sub-daily`, `daily`, `weekly`,
   `monthly`, `yearly`, or `static` for a single date), `resolution_m`
   (the pixel size in metres), `mask_band` (the band `mask_clouds` masks
-  by, such as `"fmask"` or `"SCL"`) and `unreadable_reason` (why
-  `fused.catalog.imagery` cannot read it, null when it can).
+  by, such as `"fmask"` or `"SCL"`), `unreadable_reason` (why
+  `fused.catalog.imagery` cannot read it, null when it can) and `source`
+  (where GOES-East's files are listed, null for the rest).
   `title`, `cadence`, `resolution_m` and `mask_band` are null where they
   are not known.
 
